@@ -37,6 +37,7 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ facilities: numb
   const now = new Date();
   // Wipe in dependency order so the seed is a one-click reset.
   await prisma.$transaction([
+    prisma.familyCode.deleteMany(), prisma.familySharing.deleteMany(), prisma.selfReport.deleteMany(),
     prisma.notification.deleteMany(), prisma.escalationStep.deleteMany(), prisma.referralPayload.deleteMany(),
     prisma.referral.deleteMany(), prisma.newborn.deleteMany(), prisma.delivery.deleteMany(),
     prisma.screening.deleteMany(), prisma.observation.deleteMany(), prisma.riskFlag.deleteMany(),
@@ -103,7 +104,7 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ facilities: numb
       await tx.mother.create({
         data: {
           id: motherId, facilityId: KAM, code: `M-${String(i + 1).padStart(4, '0')}`, name,
-          village: VILLAGES[i % VILLAGES.length]!, estimatedAge: 18 + ((i * 7) % 20), phone: i % 5 === 3 ? null : `+25677000${String(1000 + i)}`,
+          village: VILLAGES[i % VILLAGES.length]!, estimatedAge: 18 + ((i * 7) % 20), phone: i === 0 ? '+256700000013' : i % 5 === 3 ? null : `+25677000${String(1000 + i)}`,
           languageCode: language, bloodGroup: i % 6 === 5 ? null : BLOOD[i % BLOOD.length]!, clientTime: t, idemKey: `seed-mother-${i}`,
         },
       });
@@ -111,8 +112,10 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ facilities: numb
         const kinId = uuidv7();
         await tx.nextOfKin.create({
           data: {
-            id: kinId, motherId, facilityId: KAM, relationship: rel, name: `${rel} of ${name.split(' ')[0]}`,
-            phone: `+25678000${String(1000 + i * 2 + k)}`, languageCode: language, clientTime: t, idemKey: `seed-kin-${i}-${k}`,
+            id: kinId, motherId, facilityId: KAM, relationship: rel,
+            // Harriet's spouse matches the web's demo family sign-in (+256 780 000 013).
+            name: i === 0 && k === 0 ? 'Moses Nakato' : `${rel} of ${name.split(' ')[0]}`,
+            phone: i === 0 && k === 0 ? '+256780000013' : `+25678000${String(1000 + i * 2 + k)}`, languageCode: language, clientTime: t, idemKey: `seed-kin-${i}-${k}`,
           },
         });
         // Some next of kin have no SMS consent, so the message log shows SUPPRESSED (MSG-10).

@@ -2,7 +2,7 @@ import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from
 import { Reflector } from '@nestjs/core';
 import type { Role } from '@mama-care/shared';
 import { PrismaService } from '../prisma/prisma.service';
-import { IS_PUBLIC, type AuthUser } from './current-user';
+import { IS_FAMILY, IS_PUBLIC, type AuthUser, type FamilyViewer } from './current-user';
 import { verifyToken } from './token';
 
 /**
@@ -19,11 +19,23 @@ export class AuthGuard implements CanActivate {
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
     if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, [ctx.getHandler(), ctx.getClass()])) return true;
 
-    const req = ctx.switchToHttp().getRequest<{ headers: Record<string, string | undefined>; user?: AuthUser }>();
+    const req = ctx
+      .switchToHttp()
+      .getRequest<{ headers: Record<string, string | undefined>; user?: AuthUser; family?: FamilyViewer }>();
     const header = req.headers['authorization'] ?? '';
     const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
     const claims = token ? verifyToken(token) : null;
     if (!claims) throw new UnauthorizedException('Sign in again');
+
+    // Family and staff tokens are not interchangeable in either direction.
+    const familyRoute = !!this.reflector.getAllAndOverride<boolean>(IS_FAMILY, [ctx.getHandler(), ctx.getClass()]);
+    if (familyRoute !== (claims.aud === 'family')) throw new UnauthorizedException('Sign in again');
+    if (familyRoute) {
+      const viewer = await loadFamilyViewer(this.prisma, claims.sub, claims.role, claims.kin ?? null);
+      if (!viewer) throw new UnauthorizedException('Sign in again');
+      req.family = viewer;
+      return true;
+    }
 
     const user = await loadUser(this.prisma, claims.sub);
     if (!user) throw new UnauthorizedException('Sign in again');
@@ -46,3 +58,25 @@ export async function loadUser(prisma: PrismaService, userId: string): Promise<A
     memberships: u.roles.map((r) => ({ facilityId: r.facilityId, facilityName: r.facility.name, role: r.role as Role })),
   };
 }
+
+/**
+ * Re-reads the mother (and, for KIN, the next-of-kin row) so a removed next of kin loses access at
+ * once. Null if either is gone.
+ */
+export async function loadFamilyViewer(
+  prisma: PrismaService,
+  motherId: string,
+  role: string | undefined,
+  kinId: string | null,
+): Promise<FamilyViewer | null> {
+  const mother = await prisma.mother.findUnique({ where: { id: motherId }, select: { id: true, facilityId: true, name: true } });
+  if (!mother) return null;
+  if (role === 'MOTHER') {
+    return { motherId, facilityId: mother.facilityId, role: 'MOTHER', kinId: null, viewerName: mother.name };
+  }
+  if (role !== 'KIN' || !kinId) return null;
+  const kin = await prisma.nextOfKin.findFirst({ where: { id: kinId, motherId }, select: { name: true } });
+  if (!kin) return null;
+  return { motherId, facilityId: mother.facilityId, role: 'KIN', kinId, viewerName: kin.name };
+}
+

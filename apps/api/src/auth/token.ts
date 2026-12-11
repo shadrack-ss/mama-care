@@ -9,6 +9,12 @@ export interface TokenClaims {
   sub: string;
   iat: number;
   exp: number;
+  /** 'family' for a mother or next of kin (sub is the mother id); absent for staff. */
+  aud?: 'family';
+  /** Family tokens only. */
+  role?: 'MOTHER' | 'KIN';
+  /** Family tokens only: the next-of-kin row for a KIN viewer. */
+  kin?: string;
 }
 
 const b64url = (b: Buffer | string) => Buffer.from(b).toString('base64url');
@@ -24,9 +30,18 @@ export function ttlSeconds(): number {
 }
 
 export function signToken(userId: string, now = Date.now()): string {
+  return sign({ sub: userId }, now);
+}
+
+/** A family token names one mother; a KIN token also names the next-of-kin row it was issued to. */
+export function signFamilyToken(motherId: string, role: 'MOTHER' | 'KIN', kinId: string | null, now = Date.now()): string {
+  return sign({ sub: motherId, aud: 'family', role, ...(kinId ? { kin: kinId } : {}) }, now);
+}
+
+function sign(claims: Omit<TokenClaims, 'iat' | 'exp'>, now: number): string {
   const iat = Math.floor(now / 1000);
   const header = b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
-  const payload = b64url(JSON.stringify({ sub: userId, iat, exp: iat + ttlSeconds() } satisfies TokenClaims));
+  const payload = b64url(JSON.stringify({ ...claims, iat, exp: iat + ttlSeconds() } satisfies TokenClaims));
   const sig = b64url(createHmac('sha256', secret()).update(`${header}.${payload}`).digest());
   return `${header}.${payload}.${sig}`;
 }

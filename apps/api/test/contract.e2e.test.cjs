@@ -22,6 +22,7 @@ const TEST_DB = process.env.TEST_DATABASE_URL;
 if (TEST_DB) process.env.DATABASE_URL = TEST_DB; // never touch the dev database
 process.env.ESCALATION_POLL_MS = '3600000'; // the test drives the worker clock itself
 process.env.DEMO_RESET_ENABLED = 'true';
+process.env.FAMILY_DEMO_CODES = 'true';
 process.env.JWT_SECRET ??= 'test-secret-test-secret-test-secret-test-secret';
 process.env.PAYLOAD_KEY_HEX ??= '0'.repeat(64);
 
@@ -285,4 +286,143 @@ test('contract: the full demo path against the real API', async (t) => {
   assertContract('POST /auth/logout', 'response', logout.body);
   const reset = await call('POST', '/admin/demo/reset', admin.accessToken);
   assertContract('POST /admin/demo/reset', 'response', reset.body);
+});
+
+test('contract: family access (mother and next of kin)', async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const MOTHER_PHONE = '+256 700 000 013';
+  const KIN_PHONE = '0780 000 013';
+  const wrong = (c) => (c === '000000' ? '111111' : '000000');
+
+  async function signIn(phone, role) {
+    const req = { phone };
+    assertContract('POST /family/request-code', 'request', req);
+    const r = await call('POST', '/family/request-code', undefined, req);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assertContract('POST /family/request-code', 'response', r.body);
+    assert.ok(r.body.demoCode, 'demo environment returns the code');
+    const v = await call('POST', '/family/verify', undefined, { phone, code: r.body.demoCode });
+    assert.equal(v.status, 200, JSON.stringify(v.body));
+    assertContract('POST /family/verify', 'response', v.body);
+    assert.equal(v.body.role, role);
+    const again = await call('POST', '/family/verify', undefined, { phone, code: r.body.demoCode });
+    assert.equal(again.status, 401, 'a code works once');
+    return v.body;
+  }
+
+  // Unknown numbers get the same answer and no code.
+  const unknown = await call('POST', '/family/request-code', undefined, { phone: '+256 799 999 999' });
+  assert.deepEqual(unknown.body, { ok: true });
+
+  // Five wrong guesses burn the code.
+  const amina = await call('POST', '/family/request-code', undefined, { phone: '+256770001001' });
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await call('POST', '/family/verify', undefined, { phone: '+256770001001', code: wrong(amina.body.demoCode) })).status, 401);
+  }
+  assert.equal((await call('POST', '/family/verify', undefined, { phone: '+256770001001', code: amina.body.demoCode })).status, 401, 'locked after 5 tries');
+
+  const mum = await signIn(MOTHER_PHONE, 'MOTHER');
+  assert.equal(mum.viewerName, 'Nakato Harriet');
+  const kin = await signIn(KIN_PHONE, 'KIN');
+  assert.equal(kin.viewerName, 'Moses Nakato');
+
+  // Family and staff tokens are not interchangeable.
+  const prossy = await login('KAM-001');
+  assert.equal((await call('GET', '/mothers', mum.accessToken)).status, 401, 'family token cannot read staff routes');
+  assert.equal((await call('GET', '/family/me', prossy.accessToken)).status, 401, 'staff token cannot read family routes');
+  assert.equal((await call('GET', '/family/me')).status, 401);
+
+  // The sign-in code is never written to the message log staff can read.
+  const harriet = (await call('GET', '/mothers', prossy.accessToken)).body.find((m) => m.name === 'Nakato Harriet');
+  const log = (await call('GET', `/mothers/${harriet.id}/messages`, prossy.accessToken)).body;
+  const codeMsgs = log.filter((m) => m.text.startsWith('Mama Care sign-in code'));
+  assert.ok(codeMsgs.length >= 1 && codeMsgs.every((m) => m.text.includes('******') && !/\d{6}/.test(m.text)));
+
+  // A referral, so the family view has something to share.
+  const okello = await login('NAK-001');
+  const kam = (await call('GET', '/me', prossy.accessToken)).body.memberships[0].facilityId;
+  const nak = (await call('GET', '/me', okello.accessToken)).body.memberships[0].facilityId;
+  const ref = await call('POST', '/referrals', prossy.accessToken, {
+    id: uuidv7(), idemKey: `ref-${uuidv7()}`, motherId: harriet.id, fromFacilityId: kam, toFacilityId: nak,
+    reason: 'Hb not performed; pale, breathless', urgency: 'URGENT', createdAt: now(),
+  });
+  assert.equal(ref.status, 200, JSON.stringify(ref.body));
+
+  // The mother's view: her history, a plain reason, never the clinician's words.
+  const mine = await call('GET', '/family/me', mum.accessToken);
+  assert.equal(mine.status, 200, JSON.stringify(mine.body));
+  assertContract('GET /family/me', 'response', mine.body);
+  assert.equal(mine.body.role, 'MOTHER');
+  assert.ok(mine.body.contacts.length >= 1, 'the mother sees her ANC history');
+  assert.equal(mine.body.referral.plainReason, 'Your blood count needs checking at a bigger facility.');
+  assert.ok(mine.body.referral.times.sentAt);
+  assert.equal(mine.body.kinName, 'Moses Nakato');
+  assert.deepEqual(mine.body.sharing, { referral: true, facility: true, urgency: true, instructions: true, reminders: true });
+  assert.ok(!JSON.stringify(mine.body).includes('breathless'), 'raw clinical text never reaches the family view');
+
+  // The next of kin: only what she shares; never history, reasons, results or her settings.
+  const theirs = await call('GET', '/family/me', kin.accessToken);
+  assertContract('GET /family/me', 'response', theirs.body);
+  const k = theirs.body;
+  assert.equal(k.role, 'KIN');
+  assert.deepEqual(Object.keys(k.mother), ['name']);
+  assert.deepEqual(k.contacts, []);
+  assert.equal(k.sharing, undefined);
+  assert.equal(k.clinic, undefined);
+  assert.equal(k.referral.plainReason, undefined);
+  assert.equal(k.referral.times, undefined);
+  assert.ok(k.referral.facility, 'facility shared by default');
+  const kinText = JSON.stringify(k);
+  for (const banned of ['breathless', 'blood count', '"hb"', 'NOT_PERFORMED', 'Hb']) assert.ok(!kinText.includes(banned), `kin view leaks ${banned}`);
+
+  // She narrows what is shared; the next of kin sees less at once.
+  const narrow = { referral: true, facility: false, urgency: false, instructions: true, reminders: false };
+  assertContract('PUT /family/sharing', 'request', narrow);
+  const set = await call('PUT', '/family/sharing', mum.accessToken, narrow);
+  assert.equal(set.status, 200, JSON.stringify(set.body));
+  assertContract('PUT /family/sharing', 'response', set.body);
+  assert.deepEqual(set.body.sharing, narrow);
+  const k2 = (await call('GET', '/family/me', kin.accessToken)).body;
+  assert.equal(k2.referral.facility, undefined);
+  assert.equal(k2.referral.urgency, undefined);
+  assert.ok(k2.referral.instructions);
+  assert.equal(k2.nextContact, null);
+  assert.ok(k2.messages.every((m) => m.kind !== 'REMINDER' && !m.urgent));
+  await call('PUT', '/family/sharing', mum.accessToken, { ...narrow, referral: false });
+  const k3 = (await call('GET', '/family/me', kin.accessToken)).body;
+  assert.equal(k3.referral, null);
+  assert.deepEqual(k3.messages, []);
+
+  // Only the mother may change sharing, check in or ask for help.
+  const report = { id: uuidv7(), idemKey: `rep-${uuidv7()}`, kind: 'SYMPTOM', recovery: ['Wound checked'], answers: [{ question: 'Sleeping well?', answer: 'NO' }], symptoms: ['Headache'], clientTime: now() };
+  const help = { id: uuidv7(), idemKey: `help-${uuidv7()}`, clientTime: now() };
+  assert.equal((await call('PUT', '/family/sharing', kin.accessToken, narrow)).status, 403);
+  assert.equal((await call('POST', '/family/reports', kin.accessToken, report)).status, 403);
+  assert.equal((await call('POST', '/family/help', kin.accessToken, help)).status, 403);
+
+  // A symptom means "go now"; the report is self-reported and never a clinical observation.
+  const obsBefore = await prisma.observation.count();
+  assertContract('POST /family/reports', 'request', report);
+  const rep = await call('POST', '/family/reports', mum.accessToken, report);
+  assert.equal(rep.status, 200, JSON.stringify(rep.body));
+  assertContract('POST /family/reports', 'response', rep.body);
+  assert.equal(rep.body.seekCareNow, true);
+  assert.deepEqual((await call('POST', '/family/reports', mum.accessToken, report)).body, rep.body, 'replay is idempotent');
+  const calm = await call('POST', '/family/reports', mum.accessToken, { ...report, id: uuidv7(), idemKey: `rep-${uuidv7()}`, kind: 'MOOD', symptoms: [] });
+  assert.equal(calm.body.seekCareNow, false);
+  assert.equal(await prisma.observation.count(), obsBefore, 'self-reports never become observations');
+  assert.equal(await prisma.selfReport.count({ where: { motherId: harriet.id } }), 2);
+
+  // Help: the clinic is always told; her next of kin with SMS consent; no patient detail in any message.
+  assertContract('POST /family/help', 'request', help);
+  const h = await call('POST', '/family/help', mum.accessToken, help);
+  assert.equal(h.status, 200, JSON.stringify(h.body));
+  assertContract('POST /family/help', 'response', h.body);
+  assert.ok(h.body.told[0].includes('Kamwokya'));
+  assert.ok(h.body.told.includes('Moses Nakato'));
+  assert.deepEqual((await call('POST', '/family/help', mum.accessToken, help)).body, h.body, 'replay is idempotent');
+  const helpMsgs = await prisma.notification.findMany({ where: { templateCode: { startsWith: 'FAMILY_HELP' } } });
+  assert.ok(helpMsgs.some((n) => n.channel === 'PUSH') && helpMsgs.some((n) => n.channel === 'SMS'));
+  assert.ok(helpMsgs.every((n) => !n.body.includes('Harriet') && !n.body.includes('Nakato')), 'no names in help messages');
+  assert.equal(helpMsgs.filter((n) => n.channel === 'SMS').length, new Set(helpMsgs.filter((n) => n.channel === 'SMS').map((n) => n.idemKey)).size);
 });

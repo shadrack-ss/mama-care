@@ -51,7 +51,8 @@ Implements contract v2.1 (`packages/shared/src/contract.ts`), online-only. `apps
 - [x] Migration `20261212090000_contract_v2` (backfills existing rows); seed moved to `src/demo/seed.ts` with ANC history, flags and Nakasero's chain
 - [x] SSE `GET /referrals/stream`: one `referralStreamEvent` per change (state, level, cycle, next due, acknowledger); token in the `Authorization` header only (use fetch streaming; `EventSource` cannot send it)
 - [ ] Inbound SMS `ACK {code}` (needs a request schema in `contract.ts`), real SMS gateway, Web Push
-- [ ] Later per contract: devices, duplicate check, templates, reminder scheduler, family access
+- [x] Family access (v2.2, `/family/*`): SMS-code sign-in (keyed hash, 10 min expiry, 5 tries, one use; code never stored in the message log; `demoCode` only with `FAMILY_DEMO_CODES=true`), separate family token that staff routes refuse and vice versa, mother view with plain-language reason, next-of-kin view limited to her sharing choices (tested: no history, reason, results or settings), sharing, self-reported check-ins (never observations), help alert (clinic push + consented next-of-kin SMS, no names). Demo numbers: Harriet `+256 700 000 013`, Moses Nakato `+256 780 000 013`
+- [ ] Later per contract: devices, duplicate check, templates, reminder scheduler
 
 ## Known gaps
 Referral endpoints still trust `actorId` from the body until M1 lands. The worker records fired steps but sends nothing until the notification service exists. Risk thresholds are provisional (SRS C7/D4). Synthetic data only (D7).

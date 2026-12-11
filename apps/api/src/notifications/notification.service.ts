@@ -16,6 +16,11 @@ export interface OutboundMessage {
   idemKey: string;
   /** Set when consent or a phone number is missing: recorded, never sent (MSG-10). */
   suppressedReason?: string;
+  /**
+   * What the message log stores and the mock provider prints, when it must differ from `body`:
+   * a sign-in code is sent but never written down, or staff reading the log could use it.
+   */
+  loggedBody?: string;
 }
 
 /** Words that must never appear in an SMS or push body (MSG-11): no conditions, results or risk. */
@@ -47,7 +52,7 @@ export class NotificationService {
         recipientLabel: m.recipientLabel,
         templateCode: m.templateCode,
         templateVersion: 1,
-        body: m.body,
+        body: m.loggedBody ?? m.body,
         idemKey: m.idemKey,
         deliveryStatus: suppressed ? 'SUPPRESSED' : 'SENT',
         suppressedReason: m.suppressedReason ?? null,
@@ -59,7 +64,7 @@ export class NotificationService {
 
   /** Mock provider: logs instead of calling a gateway. Never logs the body's recipient details beyond the channel. */
   private deliver(m: OutboundMessage) {
-    this.log.log(`[mock ${m.channel}] ${m.templateCode} -> ${m.recipientLabel}: ${m.body}`);
+    this.log.log(`[mock ${m.channel}] ${m.templateCode} -> ${m.recipientLabel}: ${m.loggedBody ?? m.body}`);
   }
 }
 
@@ -69,6 +74,11 @@ export class NotificationModule {}
 export const TEMPLATES = {
   referralAlert: (from: string, code: string) =>
     `Urgent referral incoming. From ${from}. Ref ${code}. Details are hidden until you unlock the app.`,
+  familyCode: (code: string) => `Mama Care sign-in code: ${code}. It expires in 10 minutes. Do not share it.`,
+  familyHelpClinic: (facility: string, code: string) =>
+    `Help request from a mother registered at ${facility}. Ref ${code}. Open Mama Care to see who.`,
+  familyHelpKin: (facility: string, code: string) =>
+    `Mama Care: your family member has asked for help. Please call her or take her to ${facility} now. Ref ${code}.`,
   kinReferred: (to: string, code: string) =>
     `Mama Care: your family member has been referred to ${to}. Please go there to support her. Ref ${code}.`,
 } as const;

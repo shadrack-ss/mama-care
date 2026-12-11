@@ -40,3 +40,21 @@ export function requireRole(user: AuthUser, facilityId: string, roles: readonly 
 }
 
 export const CARE_ROLES: readonly Role[] = ['NURSING', 'CLINICAL'];
+
+/** A signed-in mother or next of kin. Re-checked against the database on every request. */
+export interface FamilyViewer {
+  motherId: string;
+  facilityId: string;
+  role: 'MOTHER' | 'KIN';
+  /** Set for KIN: the next-of-kin row the token was issued to. */
+  kinId: string | null;
+  viewerName: string;
+}
+
+export const IS_FAMILY = 'isFamily';
+/** Marks a route that only a family token (mother or next of kin) may call; staff tokens get 401. */
+export const FamilyOnly = () => SetMetadata(IS_FAMILY, true);
+
+export const CurrentFamily = createParamDecorator((_: unknown, ctx: ExecutionContext): FamilyViewer => {
+  return ctx.switchToHttp().getRequest<{ family: FamilyViewer }>().family;
+});
