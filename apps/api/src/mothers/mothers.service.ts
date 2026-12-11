@@ -1,0 +1,370 @@
+import { ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import type {
+  HomeSummaryWire,
+  MessageWire,
+  MotherWire,
+  RecordContactRequest,
+  RecordDeliveryRequest,
+  RecordObservationRequest,
+  RegisterMotherRequest,
+  TimelineEntryWire,
+} from '@mama-care/shared';
+import { uuidv7 } from 'uuidv7';
+import { AuditService } from '../audit/audit.service';
+import { CARE_ROLES, facilitiesWith, requireRole, type AuthUser } from '../auth/current-user';
+import { PrismaService } from '../prisma/prisma.service';
+import { ageYears, kampalaDate, motherInclude, toMotherWire } from './mother-view';
+import { RiskService, type ObstetricHistory } from './risk.service';
+import { eddFromLmp, pncDates, remainingAncDates } from './schedule';
+import type { Tx } from './types';
+
+const UNITS: Record<string, string> = { BP_SYSTOLIC: 'mmHg', BP_DIASTOLIC: 'mmHg', HB: 'g/dL', WEIGHT_KG: 'kg' };
+const DAY = 864e5;
+
+@Injectable()
+export class MothersService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly risk: RiskService,
+  ) {}
+
+  // ---------- reads ----------
+
+  async list(user: AuthUser): Promise<MotherWire[]> {
+    const facilities = facilitiesWith(user, CARE_ROLES);
+    if (!facilities.length) throw new ForbiddenException('Requires NURSING or CLINICAL at a facility');
+    const rows = await this.prisma.mother.findMany({
+      where: { facilityId: { in: facilities }, duplicateOfId: null },
+      include: motherInclude,
+      orderBy: { name: 'asc' },
+    });
+    const now = new Date();
+    return rows.map((m) => toMotherWire(m, now));
+  }
+
+  /** Loads a mother the user may see (care role at her facility), or throws 404/403. */
+  private async authorised(user: AuthUser, motherId: string) {
+    const m = await this.prisma.mother.findUnique({ where: { id: motherId }, select: { id: true, facilityId: true } });
+    if (!m) throw new NotFoundException('Mother not found');
+    requireRole(user, m.facilityId, CARE_ROLES);
+    return m;
+  }
+
+  async view(motherId: string, tx: Tx | PrismaService = this.prisma): Promise<MotherWire> {
+    const m = await tx.mother.findUniqueOrThrow({ where: { id: motherId }, include: motherInclude });
+    return toMotherWire(m);
+  }
+
+  private async activeEpisode(tx: Tx, motherId: string) {
+    const ep = await tx.pregnancyEpisode.findFirst({
+      where: { motherId, status: 'ACTIVE' },
+      orderBy: { serverReceivedAt: 'desc' },
+    });
+    if (!ep) throw new UnprocessableEntityException('This mother has no active pregnancy');
+    return ep;
+  }
+
+  // ---------- registration ----------
+
+  async register(user: AuthUser, req: RegisterMotherRequest): Promise<MotherWire> {
+    requireRole(user, req.facilityId, CARE_ROLES);
+    const again = await this.prisma.mother.findFirst({ where: { OR: [{ idemKey: req.idemKey }, { id: req.id }] } });
+    if (again) return this.view(again.id); // a replayed registration returns the earlier answer
+
+    const now = new Date();
+    const dob = req.dateOfBirth ? new Date(req.dateOfBirth) : null;
+    const age = ageYears({ dateOfBirth: dob, estimatedAge: req.estimatedAge ?? null }, now);
+    if (age < 18 && !req.guardian) {
+      throw new UnprocessableEntityException('A guardian is required when the mother is under 18 (REG-13)');
+    }
+    const edd = req.edd ? new Date(req.edd) : eddFromLmp(new Date(req.lmp!)); // decision O2
+    const history: ObstetricHistory = {
+      previousCaesarean: req.riskFactors.includes('PREVIOUS_CAESAREAN'),
+      sickleCellDisease: req.riskFactors.includes('SICKLE_CELL'),
+      multiples: req.riskFactors.includes('MULTIPLES'),
+      chronicHypertension: req.riskFactors.includes('CHRONIC_HYPERTENSION'),
+      other: req.riskFactors.includes('OTHER'),
+    };
+    const clientTime = new Date(req.clientTime);
+    const consentingParty = req.guardian ? 'GUARDIAN' : 'MOTHER';
+
+    await this.prisma.$transaction(async (tx) => {
+      const code = await nextMotherCode(tx, req.facilityId);
+      await tx.mother.create({
+        data: {
+          id: req.id, idemKey: req.idemKey, facilityId: req.facilityId, code, name: req.name.trim(),
+          dateOfBirth: dob, estimatedAge: req.estimatedAge ?? null, village: req.village.trim(),
+          phone: req.phone ?? null, languageCode: req.languageCode, bloodGroup: req.bloodGroup ?? null,
+          clientTime,
+        },
+      });
+      const kin = [...req.nextOfKin, ...(req.guardian ? [{ ...req.guardian, relationship: `Guardian (${req.guardian.relationship})` }] : [])];
+      const kinIds: string[] = [];
+      for (const [i, k] of kin.entries()) {
+        const id = uuidv7();
+        kinIds.push(id);
+        await tx.nextOfKin.create({
+          data: {
+            id, motherId: req.id, facilityId: req.facilityId, relationship: k.relationship, name: k.name.trim(),
+            phone: k.phone, languageCode: req.languageCode, clientTime, idemKey: `${req.idemKey}:kin:${i}`,
+          },
+        });
+      }
+      // One consent row per purpose and recipient (REG-10); revocation is a later row, never an update.
+      const consent = (purpose: 'STORE_DATA' | 'SMS_MOTHER' | 'SMS_KIN' | 'POSTNATAL_FOLLOW_UP', granted: boolean, key: string, nextOfKinId?: string) =>
+        tx.consent.create({
+          data: {
+            id: uuidv7(), motherId: req.id, nextOfKinId: nextOfKinId ?? null, facilityId: req.facilityId, purpose,
+            granted, grantedAt: now, grantedBy: user.id, consentingParty, clientTime, idemKey: `${req.idemKey}:consent:${key}`,
+          },
+        });
+      await consent('STORE_DATA', true, 'store');
+      await consent('SMS_MOTHER', req.consent.smsMother && !!req.phone, 'sms-mother');
+      await consent('POSTNATAL_FOLLOW_UP', req.consent.postnatalFollowUp, 'pnc');
+      for (const [i, kid] of kinIds.slice(0, 2).entries()) await consent('SMS_KIN', req.consent.shareWithKin, `sms-kin-${i}`, kid);
+
+      const episodeId = uuidv7();
+      await tx.pregnancyEpisode.create({
+        data: {
+          id: episodeId, motherId: req.id, facilityId: req.facilityId, edd, gravida: req.gravida, para: req.parity,
+          obstetricHistory: history as object, clientTime, idemKey: `${req.idemKey}:episode`,
+        },
+      });
+      for (const [i, at] of remainingAncDates(edd, now).entries()) {
+        await tx.contact.create({
+          data: {
+            id: uuidv7(), episodeId, facilityId: req.facilityId, type: 'ANC', scheduledAt: at, clientTime,
+            idemKey: `${req.idemKey}:schedule:${i}`,
+          },
+        });
+      }
+      await this.risk.reevaluate(tx, episodeId, now);
+      await this.audit.append(tx, {
+        actorId: user.id, facilityId: req.facilityId, action: 'mother.register', entity: 'mother', entityId: req.id,
+        detail: { code, readAloud: req.consent.readAloud, consentingParty },
+      });
+    });
+    return this.view(req.id);
+  }
+
+  // ---------- ANC contact, late results, delivery ----------
+
+  async recordContact(user: AuthUser, motherId: string, req: RecordContactRequest): Promise<MotherWire> {
+    const m = await this.authorised(user, motherId);
+    if (await this.prisma.contact.findFirst({ where: { OR: [{ idemKey: req.idemKey }, { id: req.id }] } })) {
+      return this.view(motherId);
+    }
+    const now = new Date();
+    const clientTime = new Date(req.clientTime);
+    await this.prisma.$transaction(async (tx) => {
+      const ep = await this.activeEpisode(tx, motherId);
+      // This visit fulfils the next scheduled contact if it is due within two weeks.
+      const scheduled = await tx.contact.findFirst({
+        where: { episodeId: ep.id, completedAt: null, type: 'ANC', scheduledAt: { lte: new Date(now.getTime() + 14 * DAY) } },
+        orderBy: { scheduledAt: 'asc' },
+        include: { observations: true },
+      });
+      if (scheduled && scheduled.observations.length === 0) await tx.contact.delete({ where: { id: scheduled.id } });
+      await tx.contact.create({
+        data: {
+          id: req.id, idemKey: req.idemKey, episodeId: ep.id, facilityId: m.facilityId, type: 'ANC',
+          scheduledAt: scheduled?.scheduledAt ?? now, completedAt: now, clientTime,
+        },
+      });
+      for (const [i, o] of req.observations.entries()) {
+        await tx.observation.create({
+          data: {
+            id: uuidv7(), contactId: req.id, facilityId: m.facilityId, code: o.code,
+            value: o.resultStatus === 'RECORDED' && o.value !== undefined ? String(o.value) : null,
+            unit: o.unit ?? UNITS[o.code] ?? null, resultStatus: o.resultStatus, recordedBy: user.id,
+            clientTime, idemKey: `${req.idemKey}:obs:${i}`,
+          },
+        });
+      }
+      const pending = await tx.contact.count({ where: { episodeId: ep.id, completedAt: null } });
+      if (!pending) {
+        await tx.contact.create({
+          data: {
+            id: uuidv7(), episodeId: ep.id, facilityId: m.facilityId, type: 'ANC',
+            scheduledAt: new Date(now.getTime() + 28 * DAY), clientTime: now, idemKey: `${req.idemKey}:next`,
+          },
+        });
+      }
+      const result = await this.risk.reevaluate(tx, ep.id, now);
+      await this.audit.append(tx, {
+        actorId: user.id, facilityId: m.facilityId, action: 'contact.record', entity: 'contact', entityId: req.id,
+        detail: { motherId, codes: req.observations.map((o) => `${o.code}:${o.resultStatus}`), riskLevel: result.riskLevel },
+      });
+    });
+    return this.view(motherId);
+  }
+
+  /** A late result (for example Hb) against the latest contact; a recorded Hb resolves MISSING_HB. */
+  async recordObservation(user: AuthUser, motherId: string, req: RecordObservationRequest): Promise<MotherWire> {
+    const m = await this.authorised(user, motherId);
+    if (await this.prisma.observation.findFirst({ where: { OR: [{ idemKey: req.idemKey }, { id: req.id }] } })) {
+      return this.view(motherId);
+    }
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      const ep = await this.activeEpisode(tx, motherId);
+      let contact = await tx.contact.findFirst({ where: { episodeId: ep.id, completedAt: { not: null } }, orderBy: { completedAt: 'desc' } });
+      if (!contact) {
+        contact = await tx.contact.create({
+          data: {
+            id: uuidv7(), episodeId: ep.id, facilityId: m.facilityId, type: 'ANC', scheduledAt: now, completedAt: now,
+            clientTime: now, idemKey: `${req.idemKey}:contact`,
+          },
+        });
+      }
+      await tx.observation.create({
+        data: {
+          id: req.id, idemKey: req.idemKey, contactId: contact.id, facilityId: m.facilityId, code: req.code,
+          value: String(req.value), unit: req.unit ?? UNITS[req.code] ?? null, resultStatus: 'RECORDED',
+          recordedBy: user.id, clientTime: new Date(req.clientTime),
+        },
+      });
+      await this.risk.reevaluate(tx, ep.id, now);
+      await this.audit.append(tx, {
+        actorId: user.id, facilityId: m.facilityId, action: 'observation.record', entity: 'observation', entityId: req.id,
+        detail: { motherId, code: req.code },
+      });
+    });
+    return this.view(motherId);
+  }
+
+  async recordDelivery(user: AuthUser, motherId: string, req: RecordDeliveryRequest): Promise<MotherWire> {
+    const m = await this.authorised(user, motherId);
+    if (await this.prisma.delivery.findFirst({ where: { OR: [{ idemKey: req.idemKey }, { id: req.id }] } })) {
+      return this.view(motherId);
+    }
+    const deliveredAt = new Date(req.deliveredAt);
+    const loss = req.babyOutcome !== 'LIVE_BIRTH' || req.motherOutcome === 'DIED';
+    await this.prisma.$transaction(async (tx) => {
+      const ep = await this.activeEpisode(tx, motherId);
+      await tx.delivery.create({
+        data: {
+          id: req.id, idemKey: req.idemKey, episodeId: ep.id, facilityId: m.facilityId, mode: req.mode,
+          place: req.place, attendantId: user.id, deliveredAt, clientTime: new Date(req.clientTime),
+          complications: { motherOutcome: req.motherOutcome, note: req.note ?? null },
+        },
+      });
+      await tx.newborn.create({
+        data: {
+          id: uuidv7(), deliveryId: req.id, facilityId: m.facilityId, sex: 'UNKNOWN',
+          birthWeightG: req.babyWeightKg ? Math.round(req.babyWeightKg * 1000) : null, outcome: req.babyOutcome,
+          clientTime: new Date(req.clientTime), idemKey: `${req.idemKey}:newborn`,
+        },
+      });
+      // Antenatal contacts no longer apply (MSG-14); postnatal checks start unless the mother died.
+      await tx.contact.deleteMany({ where: { episodeId: ep.id, completedAt: null, observations: { none: {} } } });
+      if (req.motherOutcome !== 'DIED') {
+        for (const [i, at] of pncDates(deliveredAt).entries()) {
+          await tx.contact.create({
+            data: {
+              id: uuidv7(), episodeId: ep.id, facilityId: m.facilityId, type: 'PNC', scheduledAt: at,
+              clientTime: new Date(req.clientTime), idemKey: `${req.idemKey}:pnc:${i}`,
+            },
+          });
+        }
+      }
+      await tx.pregnancyEpisode.update({ where: { id: ep.id }, data: { status: loss ? 'CLOSED_LOSS' : 'DELIVERED' } });
+      await this.risk.reevaluate(tx, ep.id);
+      await this.audit.append(tx, {
+        actorId: user.id, facilityId: m.facilityId, action: 'delivery.record', entity: 'delivery', entityId: req.id,
+        detail: { motherId, mode: req.mode },
+      });
+    });
+    return this.view(motherId);
+  }
+
+  // ---------- home, timeline, messages ----------
+
+  async homeSummary(user: AuthUser): Promise<HomeSummaryWire> {
+    const facilities = facilitiesWith(user, CARE_ROLES);
+    if (!facilities.length) throw new ForbiddenException('Requires NURSING or CLINICAL at a facility');
+    const mothers = await this.list(user);
+    const today = kampalaDate(new Date());
+    const dueToday = mothers.filter((m) => m.dueStatus === 'DUE');
+
+    const referral = await this.prisma.referral.findFirst({
+      where: { fromFacilityId: { in: facilities }, state: { in: ['DISPATCHED', 'DELIVERED', 'ESCALATING', 'ACKNOWLEDGED'] } },
+      orderBy: { dispatchedAt: 'desc' },
+      include: { toFacility: true, episode: { select: { mother: { select: { name: true } } } }, escalationSteps: { where: { firedAt: { not: null } }, orderBy: [{ cycle: 'desc' }, { level: 'desc' }], take: 1 } },
+    });
+    const motherName = referral?.episode.mother.name;
+
+    return {
+      counts: {
+        dueToday: dueToday.length,
+        overdue: mothers.filter((m) => m.dueStatus === 'OVERDUE').length,
+        flagged: mothers.filter((m) => m.flags.some((f) => f.status !== 'RESOLVED')).length,
+      },
+      ...(referral
+        ? {
+            referralInProgress: {
+              referralId: referral.id,
+              motherName: motherName ?? '',
+              toFacility: referral.toFacility.name,
+              level: referral.escalationSteps[0]?.level ?? 1,
+              acknowledged: referral.state === 'ACKNOWLEDGED',
+            },
+          }
+        : {}),
+      today: dueToday.map((m) => ({ motherId: m.id, name: m.name, label: `ANC contact ${m.anc + 1}`, time: today })),
+    };
+  }
+
+  async timeline(user: AuthUser, motherId: string): Promise<TimelineEntryWire[]> {
+    const m = await this.authorised(user, motherId);
+    const [contacts, flags, referrals, deliveries, reminders] = await Promise.all([
+      this.prisma.contact.findMany({ where: { episode: { motherId }, completedAt: { not: null } }, include: { observations: true } }),
+      this.prisma.riskFlag.findMany({ where: { episode: { motherId } } }),
+      this.prisma.referral.findMany({ where: { episode: { motherId } }, include: { toFacility: true } }),
+      this.prisma.delivery.findMany({ where: { episode: { motherId } } }),
+      this.prisma.notification.findMany({ where: { motherId, recipientLabel: { in: ['Mother', 'Next of kin'] } } }),
+    ]);
+    await this.prisma.$transaction((tx) =>
+      this.audit.append(tx, { actorId: user.id, facilityId: m.facilityId, action: 'mother.view_timeline', entity: 'mother', entityId: motherId }),
+    );
+    const out: TimelineEntryWire[] = [
+      ...contacts.map((c) => ({
+        at: c.completedAt!.toISOString(),
+        kind: 'ANC' as const,
+        title: c.type === 'ANC' ? 'ANC contact' : 'Postnatal check',
+        detail: c.observations.map((o) => (o.resultStatus === 'RECORDED' ? `${o.code} ${o.value}${o.unit ? ` ${o.unit}` : ''}` : `${o.code} ${o.resultStatus.toLowerCase().replace('_', ' ')}`)).join(', '),
+      })),
+      ...flags.map((f) => ({ at: f.raisedAt.toISOString(), kind: 'FLAG' as const, title: f.message, detail: `${f.severity} · ${f.status.toLowerCase()}` })),
+      ...referrals.map((r) => ({ at: (r.dispatchedAt ?? r.createdAt).toISOString(), kind: 'REFERRAL' as const, title: `Referred to ${r.toFacility.name}`, detail: `${r.urgency} · ${r.state.toLowerCase().replace(/_/g, ' ')}` })),
+      ...deliveries.map((d) => ({ at: d.deliveredAt.toISOString(), kind: 'DELIVERY' as const, title: 'Delivery recorded', detail: `${d.mode} at ${d.place}` })),
+      ...reminders.map((n) => ({ at: (n.sentAt ?? new Date()).toISOString(), kind: 'REMINDER' as const, title: `SMS to ${n.recipientLabel.toLowerCase()}`, detail: n.deliveryStatus.toLowerCase() })),
+    ];
+    return out.sort((a, b) => b.at.localeCompare(a.at));
+  }
+
+  async messages(user: AuthUser, motherId: string): Promise<MessageWire[]> {
+    await this.authorised(user, motherId);
+    const rows = await this.prisma.notification.findMany({ where: { motherId }, orderBy: { sentAt: 'desc' } });
+    const statuses = new Set(['QUEUED', 'SENT', 'DELIVERED', 'FAILED_RETRIED', 'HELD_QUIET_HOURS', 'SUPPRESSED']);
+    return rows.map((n) => ({
+      id: n.id,
+      motherId,
+      at: (n.sentAt ?? n.deliveredAt ?? new Date()).toISOString(),
+      channel: n.channel,
+      to: n.recipientLabel as MessageWire['to'],
+      text: n.body,
+      status: (statuses.has(n.deliveryStatus) ? n.deliveryStatus : 'QUEUED') as MessageWire['status'],
+      ...(n.suppressedReason ? { reason: n.suppressedReason } : {}),
+    }));
+  }
+}
+
+/** Next per-facility code, e.g. M-0039 (decision O4). Serialised per facility by an advisory lock. */
+export async function nextMotherCode(tx: Tx, facilityId: string): Promise<string> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${facilityId}))`;
+  const rows = await tx.$queryRaw<{ n: number | null }[]>`
+    SELECT MAX(CAST(SUBSTRING(code FROM 3) AS INTEGER)) AS n FROM mother
+    WHERE facility_id = ${facilityId}::uuid AND code ~ '^M-[0-9]+$'`;
+  return `M-${String((rows[0]?.n ?? 0) + 1).padStart(4, '0')}`;
+}

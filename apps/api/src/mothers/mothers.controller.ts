@@ -1,0 +1,90 @@
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import type {
+  RecordContactRequest,
+  RecordDeliveryRequest,
+  RecordObservationRequest,
+  RegisterMotherRequest,
+} from '@mama-care/shared';
+import { CurrentUser, type AuthUser } from '../auth/current-user';
+import { ContractBody } from '../common/zod.pipe';
+import { FlagsService } from './flags.service';
+import { MothersService } from './mothers.service';
+
+@Controller()
+export class MothersController {
+  constructor(
+    private readonly mothers: MothersService,
+    private readonly flags: FlagsService,
+  ) {}
+
+  @Get('mothers')
+  list(@CurrentUser() user: AuthUser) {
+    return this.mothers.list(user);
+  }
+
+  @Post('mothers')
+  @HttpCode(200)
+  register(@CurrentUser() user: AuthUser, @Body(new ContractBody('POST /mothers')) body: RegisterMotherRequest) {
+    return this.mothers.register(user, body);
+  }
+
+  @Post('mothers/:id/visits')
+  @HttpCode(200)
+  visit(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ContractBody('POST /mothers/:id/visits')) body: RecordContactRequest,
+  ) {
+    return this.mothers.recordContact(user, id, body);
+  }
+
+  @Post('mothers/:id/observations')
+  @HttpCode(200)
+  observation(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ContractBody('POST /mothers/:id/observations')) body: RecordObservationRequest,
+  ) {
+    return this.mothers.recordObservation(user, id, body);
+  }
+
+  @Post('mothers/:id/delivery')
+  @HttpCode(200)
+  delivery(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ContractBody('POST /mothers/:id/delivery')) body: RecordDeliveryRequest,
+  ) {
+    return this.mothers.recordDelivery(user, id, body);
+  }
+
+  @Get('mothers/:id/timeline')
+  timeline(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.mothers.timeline(user, id);
+  }
+
+  @Get('mothers/:id/messages')
+  messages(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.mothers.messages(user, id);
+  }
+
+  @Get('home/summary')
+  home(@CurrentUser() user: AuthUser) {
+    return this.mothers.homeSummary(user);
+  }
+
+  @Get('flags/:id')
+  flag(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.flags.get(user, id);
+  }
+
+  @Post('flags/:id/acknowledge')
+  @HttpCode(200)
+  acknowledgeFlag(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ContractBody('POST /flags/:id/acknowledge')) _body: Record<string, never>,
+  ) {
+    return this.flags.acknowledge(user, id);
+  }
+}
