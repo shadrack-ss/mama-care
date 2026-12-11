@@ -1,5 +1,6 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
-import type { CloseRequest } from '@mama-care/shared';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Sse } from '@nestjs/common';
+import type { CloseRequest, ReferralStreamEvent } from '@mama-care/shared';
+import type { Observable } from 'rxjs';
 import { CurrentUser, type AuthUser } from '../auth/current-user';
 import { ContractBody } from '../common/zod.pipe';
 import { ReferralService, type CreateReferralRequest } from './referral.service';
@@ -18,6 +19,17 @@ export class ReferralController {
   @HttpCode(200)
   create(@CurrentUser() user: AuthUser, @Body(new ContractBody('POST /referrals')) body: CreateReferralRequest) {
     return this.referrals.create(user, body);
+  }
+
+  /**
+   * Server-sent events: one `referralStreamEvent` per referral when its state, level or next due
+   * time changes, so timers on screen come from the server, never the phone clock. Send the token
+   * in the Authorization header (fetch streaming); it is never accepted in the URL, where it would
+   * be logged. Declared before ':id' so "stream" is not parsed as an id.
+   */
+  @Sse('stream')
+  stream(@CurrentUser() user: AuthUser): Observable<{ type: string; data: ReferralStreamEvent }> {
+    return this.referrals.stream(user);
   }
 
   @Get(':id')

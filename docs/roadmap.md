@@ -46,7 +46,8 @@ Implements contract v2.1 (`packages/shared/src/contract.ts`), online-only. `apps
 - [x] Worker notifies each level's `userIds` by push and SMS (mock provider writes `notification` rows), repeats per the chain; compares due times in UTC (a Kampala-time server saw every step as overdue)
 - [x] Admin: dashboard, users list and invite, chain get/put (versioned), audit log, demo reset (`DEMO_RESET_ENABLED`)
 - [x] Migration `20261212090000_contract_v2` (backfills existing rows); seed moved to `src/demo/seed.ts` with ANC history, flags and Nakasero's chain
-- [ ] SSE `GET /referrals/stream` (web polls meanwhile), inbound SMS `ACK {code}`, real SMS gateway, Web Push
+- [x] SSE `GET /referrals/stream`: one `referralStreamEvent` per change (state, level, cycle, next due, acknowledger); token in the `Authorization` header only (use fetch streaming; `EventSource` cannot send it)
+- [ ] Inbound SMS `ACK {code}` (needs a request schema in `contract.ts`), real SMS gateway, Web Push
 - [ ] Later per contract: devices, duplicate check, templates, reminder scheduler, family access
 
 ## Known gaps

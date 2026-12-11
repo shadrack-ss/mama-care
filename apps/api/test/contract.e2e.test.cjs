@@ -25,7 +25,7 @@ process.env.DEMO_RESET_ENABLED = 'true';
 process.env.JWT_SECRET ??= 'test-secret-test-secret-test-secret-test-secret';
 process.env.PAYLOAD_KEY_HEX ??= '0'.repeat(64);
 
-const { assertContract } = require('@mama-care/shared');
+const { assertContract, referralStreamEvent } = require('@mama-care/shared');
 const { uuidv7 } = require('uuidv7');
 
 let app, base, prisma, workerCtx, worker, skipReason;
@@ -79,6 +79,37 @@ async function login(identifier) {
 }
 
 const now = () => new Date().toISOString();
+
+/** Reads `event: referral` frames from the SSE stream until one is for `id`, then disconnects. */
+async function readStreamEvent(token, id) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 10_000);
+  try {
+    const res = await fetch(`${base}/referrals/stream`, { headers: { authorization: `Bearer ${token}` }, signal: ctrl.signal });
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type') ?? '', /text\/event-stream/);
+    const decoder = new TextDecoder();
+    let buf = '';
+    for await (const chunk of res.body) {
+      buf += decoder.decode(chunk, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const frame = buf.slice(0, i);
+        buf = buf.slice(i + 2);
+        const type = frame.match(/^event: (.*)$/m)?.[1];
+        const data = frame.match(/^data: (.*)$/m)?.[1];
+        if (type === 'referral' && data) {
+          const e = JSON.parse(data);
+          if (e.id === id) return e;
+        }
+      }
+    }
+    throw new Error('stream ended without the referral');
+  } finally {
+    clearTimeout(timer);
+    ctrl.abort();
+  }
+}
 
 test('contract: the full demo path against the real API', async (t) => {
   if (skipReason) return t.skip(skipReason);
@@ -150,6 +181,12 @@ test('contract: the full demo path against the real API', async (t) => {
   assertContract('POST /referrals', 'response', created.body);
   assert.equal(created.body.state, 'DISPATCHED');
   assert.equal((await call('POST', '/referrals', prossy.accessToken, ref)).body.id, ref.id, 'replayed referral returns the earlier answer');
+
+  // Live stream (SSE): the receiving desk gets the referral as a contract-shaped event.
+  assert.equal((await fetch(`${base}/referrals/stream`)).status, 401, 'stream needs a token');
+  const streamed = await readStreamEvent(okello.accessToken, ref.id);
+  referralStreamEvent.parse(streamed);
+  assert.equal(streamed.state, 'DISPATCHED');
 
   const t0 = new Date(created.body.dispatchedAt).getTime();
   await worker.tick(new Date(t0 + 1_000));

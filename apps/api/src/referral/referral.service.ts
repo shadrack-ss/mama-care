@@ -17,9 +17,10 @@ import {
   type ReferralState,
   type ReferralWire,
 } from '@mama-care/shared';
-import type { createReferralRequest } from '@mama-care/shared';
+import type { createReferralRequest, ReferralStreamEvent } from '@mama-care/shared';
 
 import { randomInt } from 'node:crypto';
+import { Observable } from 'rxjs';
 import { uuidv7 } from 'uuidv7';
 import { AuditService } from '../audit/audit.service';
 import { CARE_ROLES, facilitiesWith, hasRole, requireRole, type AuthUser } from '../auth/current-user';
@@ -109,6 +110,53 @@ export class ReferralService {
     if (!hasRole(user, r.fromFacilityId, CARE_ROLES) && !hasRole(user, r.toFacilityId, CARE_ROLES)) {
       throw new ForbiddenException('Only the sending or receiving facility can see this referral');
     }
+  }
+
+  // ---------- live stream ----------
+
+  /**
+   * Emits a `referral` event for each visible referral on connect, then again whenever its state,
+   * level, cycle, next due time or acknowledger changes. Polls the database every second (the
+   * worker's own resolution) so the stream needs no extra infrastructure; the escalation state
+   * itself stays in the database (CLAUDE.md rule 6).
+   */
+  stream(user: AuthUser, everyMs = Number(process.env.STREAM_POLL_MS ?? 1000)): Observable<{ type: string; data: ReferralStreamEvent }> {
+    return new Observable((sub) => {
+      const last = new Map<string, string>();
+      let busy = false;
+      let stopped = false;
+      const tick = async () => {
+        if (busy || stopped) return;
+        busy = true;
+        try {
+          for (const r of await this.list(user)) {
+            const event: ReferralStreamEvent = {
+              id: r.id,
+              state: r.state,
+              level: r.level,
+              cycle: r.cycle,
+              nextDueAt: r.nextDueAt,
+              ...(r.acknowledgedBy ? { acknowledgedBy: r.acknowledgedBy } : {}),
+            };
+            const key = JSON.stringify(event);
+            if (last.get(r.id) !== key) {
+              last.set(r.id, key);
+              sub.next({ type: 'referral', data: event });
+            }
+          }
+        } catch (e) {
+          sub.error(e);
+        } finally {
+          busy = false;
+        }
+      };
+      void tick();
+      const timer = setInterval(() => void tick(), everyMs);
+      return () => {
+        stopped = true;
+        clearInterval(timer);
+      };
+    });
   }
 
   // ---------- reads ----------
