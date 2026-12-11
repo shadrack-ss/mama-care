@@ -1,4 +1,5 @@
 import type {
+  FamilyHelpResponse, FamilyReportRequest, FamilyReportResponse, FamilySharingWire, FamilyVerifyResponse, FamilyViewWire,
   AdminDashboardWire, AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest, DeviceMeWire,
   DuplicateCandidateWire, FlagDetailWire, HomeSummaryWire, LoginResponse, MessageWire, MotherWire, RecordContactRequest,
   RecordDeliveryRequest, RecordObservationRequest, ReferralDetailWire, ReferralWire, RegisterMotherRequest, SessionWire, TimelineEntryWire,
@@ -46,6 +47,12 @@ export interface WireApi {
   recordDelivery(motherId: string, req: RecordDeliveryRequest): Promise<MotherWire>;
   timeline(motherId: string): Promise<TimelineEntryWire[]>;
   deviceMe(): Promise<DeviceMeWire>;
+  familyRequestCode(req: { phone: string }): Promise<{ ok: true; demoCode?: string }>;
+  familyVerify(req: { phone: string; code: string }): Promise<FamilyVerifyResponse>;
+  familyMe(): Promise<FamilyViewWire>;
+  familySetSharing(req: FamilySharingWire): Promise<FamilyViewWire>;
+  familyReport(req: FamilyReportRequest): Promise<FamilyReportResponse>;
+  familyHelp(req: { id: string; idemKey: string; clientTime: string }): Promise<FamilyHelpResponse>;
 }
 
 const ms = (iso: string) => Date.parse(iso);
@@ -123,5 +130,11 @@ export function adaptApi(w: WireApi): Api {
     recordDelivery: async (m, r) => motherFromWire(await w.recordDelivery(m, r)),
     timeline: (m) => w.timeline(m),
     deviceMe: () => w.deviceMe(),
+    familyRequestCode: (req) => w.familyRequestCode(req),
+    familyVerify: (req) => w.familyVerify(req),
+    familyMe: () => w.familyMe(),
+    familySetSharing: (req) => w.familySetSharing(req),
+    familyReport: (req) => w.familyReport(req),
+    familyHelp: (req) => w.familyHelp(req),
   };
 }

@@ -103,9 +103,20 @@ SMS and the family SMS code use the same provider interface (mock adapter for th
 | `POST /admin/demo/reset` **(schema)** | `{ ok: true }`. Demo environments only; `403` elsewhere | demo |
 | `GET /admin/duplicates`, `GET /admin/hmis/exports`, ... | Duplicate queue, HMIS export | later |
 
-## 8. Family access (screen E1)
+## 8. Family access: the mother and her next of kin (Figma E1, F1 to F7)
 
-`POST /family/request-code`, `POST /family/verify`, `GET /family/me`: **later**, prose only.
+All **(schema)**. Sign-in is a phone number and a 6-digit SMS code; there is no passphrase. The same number-to-person rule decides the role: the mother's own number signs in as `MOTHER`, a number she named as next of kin signs in as `KIN`.
+
+| Route | Notes | Priority |
+|---|---|---|
+| `POST /family/request-code` **(schema)** | `{ phone }`. Always answers `{ ok: true }`, so callers cannot learn which numbers exist. Demo environments with no SMS gateway also return `demoCode`; a real server never does | demo |
+| `POST /family/verify` **(schema)** | `{ phone, code }` returns `{ accessToken, role, viewerName }` | demo |
+| `GET /family/me` **(schema)** | The viewer's own `familyViewWire`: for the mother, her pregnancy, next visit, ANC history in plain terms (`contacts`), referral with a server-written `plainReason` and stage `times`, `clinic`, `kinName`, `sharing`, and messages. For a next of kin, **only what the mother shared**: no history, no `plainReason`, no `times`, no `sharing`, and never a clinical reason | demo |
+| `PUT /family/sharing` **(schema)** | The mother's five choices (referral made, facility, urgency, instructions, reminders). A next of kin gets `403` | demo |
+| `POST /family/reports` **(schema)** | A daily check-in: recovery ticks, mood answers, optional note. Stored as **self-reported**, never as a clinician observation (MH-9, APP-7). `seekCareNow` is true when she reported a symptom, and the app tells her to go to the clinic without waiting for a reply (APP-4). The mood questions are placeholders until the validated instrument is confirmed (SRS C7, D3) | demo |
+| `POST /family/help` **(schema)** | "Tell my next of kin I need help": alerts the clinic and, with SMS consent, her next of kin. Returns who was told | demo |
+
+Always private, whatever she shares: diagnoses, test results, mood answers, address and ID.
 
 ## Decisions (answers to the open questions)
 
@@ -134,5 +145,6 @@ SMS and the family SMS code use the same provider interface (mock adapter for th
 ## Change log
 
 - v2.1: `GET /referrals` rows carry `motherName` and `motherAge`; `GET /referrals/:id` returns `referralDetailWire` with the clinical `payload` (`referralPayloadWire`). Blood requirement pre-alert (REF-4), interventions and medications are still to add.
+- v2.2: added the family side (`/family/*`) with schemas: SMS-code sign-in, the mother's plain-language view, next-of-kin view limited by her sharing choices, check-in reports and the help alert.
 - v2: reshaped after the backend review. Login returns an access token. Acknowledge bodies are empty (the server knows who). ANC contacts send observations only and the server computes flags. Close takes `{ outcome, result?, note? }`. `motherWire` is database-shaped (structured observations, nullable columns, DB risk enum). Chain levels carry `userIds`. Added schemas for `GET /me`, logout, `GET /referrals/:id`, demo reset, the SSE event and the error body. Removed the sync routes, pagination, and offline notes; device approval downgraded to later; decisions O1 to O6 recorded; route paths now match the schemas.
 - v1.2 and earlier: see git history.

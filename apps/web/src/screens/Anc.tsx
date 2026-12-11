@@ -26,9 +26,10 @@ export function FlagList({ flags }: { flags: RuleFlag[] }) {
   return (
     <div className="flag-list" aria-label="Risk flags">
       {flags.map((f) => (
-        <div key={f.ruleCode} className={`flag ${f.severity === "HIGH" ? "flag--high" : ""}`}>
-          <strong>{f.kind === "UNRESOLVED" ? "Unresolved: " : ""}{f.message}</strong>
-          <small>Rule {f.ruleCode} v{f.ruleVersion}. This informs you; the decision is yours.</small>
+        <div key={f.ruleCode} className={`flag-callout ${f.severity === "HIGH" ? "high" : ""}`}>
+          <div><span className="flag-pill">Flag</span><strong>{f.kind === "UNRESOLVED" ? (f.ruleCode === "MISSING_HB" ? "Haemoglobin unresolved" : `${f.message} (unresolved)`) : f.message}</strong></div>
+          <p>{f.kind === "UNRESOLVED" ? "Hb was not done. This stays flagged until a result is recorded." : "This informs you; the decision is yours."}</p>
+          <span className="flag-rule">Rule {f.ruleCode} · see why</span>
         </div>
       ))}
     </div>
@@ -68,7 +69,7 @@ export function AncForm({ mother, onBack, onReferral, onSave }: {
   if (saved) {
     return (
       <section>
-        <div className="page-heading"><p className="eyebrow">ANC contact · {mother.name}</p><h1>Visit saved</h1>
+        <div className="page-heading"><p className="eyebrow">{mother.name} · ANC contact {mother.anc}</p><h1>Visit saved</h1>
           <p className="muted">Saved on this phone{saved.length ? ". These flags stay open on her record until resolved." : "."}</p></div>
         <FlagList flags={saved} />
         <div className="action-grid">
@@ -82,7 +83,7 @@ export function AncForm({ mother, onBack, onReferral, onSave }: {
   return (
     <section>
       <Back onClick={onBack} />
-      <div className="page-heading"><p className="eyebrow">ANC contact · {mother.name}</p><h1>Record ANC visit</h1><p className="muted">Enter today’s clinical observations.</p></div>
+      <div className="page-heading"><p className="eyebrow">{mother.name} · ANC contact {mother.anc + 1}</p></div>
       {high && <div className="alert"><strong>High blood pressure.</strong><span>Consider an emergency referral.</span><Button variant="light" onClick={onReferral}>Create referral</Button></div>}
       <FlagList flags={live} />
       <form className="card form-card" onSubmit={submit}>

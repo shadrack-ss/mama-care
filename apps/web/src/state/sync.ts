@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import type { DataKey } from "../lib/storage/crypto";
 import type { EntryResult, RuleFlag } from "@mama-care/shared";
 import { useCallback, useEffect, useRef } from "react";
 import { uuidv7 } from "uuidv7";
@@ -33,6 +34,7 @@ export function useSync() {
     if (!key || offline || running.current) return;
     running.current = true;
     try {
+      await db.meta.put({ key: "lastSyncAttemptAt", value: Date.now() });
       await pushOutbox(async (rows: OutboxRow[]) => {
         const results: EntryResult[] = [];
         for (const row of rows) {
@@ -57,6 +59,7 @@ export function useSync() {
         }
         return results;
       });
+      await db.meta.put({ key: "lastSyncedAt", value: Date.now() });
     } catch (e) {
       if (!(e instanceof NetworkError)) throw e;
     } finally {
@@ -99,7 +102,7 @@ export function useSync() {
 }
 
 /** Referrals still in the phone's outbox, shown as "Not yet sent" (REF-6). */
-export async function loadPendingReferrals(key: CryptoKey): Promise<ReferralDto[]> {
+export async function loadPendingReferrals(key: DataKey): Promise<ReferralDto[]> {
   const rows = await db.outbox.where("entity").equals("referral").toArray();
   const out: ReferralDto[] = [];
   for (const r of rows) {
@@ -109,6 +112,35 @@ export async function loadPendingReferrals(key: CryptoKey): Promise<ReferralDto[
       reason: v.reason, urgency: v.urgency, state: "QUEUED", referenceCode: "------",
       dispatchedAt: v.createdAt, level: null, cycle: 0, nextDueAt: null, notYetSent: true,
     });
+  }
+  return out;
+}
+
+
+export interface OutboxItem { id: string; label: string; sub: string; sent: boolean }
+
+/** Outbox rows and recently sent items for the sync centre (Figma D5). Decrypted on the phone only. */
+export async function loadOutbox(key: DataKey, nameOf: (motherId: string) => string): Promise<OutboxItem[]> {
+  type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const describe = (entity: string, v: Any): { label: string; sub: string } => {
+    switch (entity) {
+      case "referral": return { label: `Referral · ${nameOf(v.motherId)}`, sub: `${v.urgency === "ROUTINE" ? "Routine" : "Urgent"} · priority lane` };
+      case "visit": return { label: `ANC visit · ${nameOf(v.motherId)}`, sub: "Observations" };
+      case "mother": return { label: `Registration · ${v.name ?? "Mother"}`, sub: "New mother" };
+      case "referral_ack": return { label: "Acknowledge referral", sub: "Priority lane" };
+      case "referral_arrive": return { label: "Mark arrived", sub: "Priority lane" };
+      case "referral_close": return { label: "Close referral", sub: "Priority lane" };
+      case "observation": return { label: `Result · ${nameOf(v.motherId)}`, sub: "Haemoglobin" };
+      case "delivery": return { label: `Delivery · ${nameOf(v.motherId)}`, sub: "Delivery record" };
+      default: return { label: "Flag acknowledged", sub: "" };
+    }
+  };
+  const pending = await db.outbox.orderBy("seq").toArray();
+  const out: OutboxItem[] = [];
+  for (const r of pending) out.push({ id: `o${r.seq}`, ...describe(r.entity, await decryptRecord<Any>(key, r)), sent: false });
+  const sent = (await db.records.where("syncState").equals("ACCEPTED").toArray()).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 3);
+  for (const r of sent) {
+    try { out.push({ id: r.id, ...describe(r.entity, await decryptRecord<Any>(key, r)), sent: true }); } catch { /* skip unreadable */ }
   }
   return out;
 }

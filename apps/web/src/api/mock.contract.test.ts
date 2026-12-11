@@ -285,3 +285,78 @@ describe("home, flags, delivery, timeline and device routes match the wire contr
     expect((await api.deviceMe()).status).toBe("APPROVED");
   });
 });
+
+describe("family access (mother and next of kin) matches the wire contract", () => {
+  const motherPhone = "+256 700 000 013"; // Nakato Harriet
+  const kinPhone = "+256 780 000 013";
+  const signIn = async (phone: string) => {
+    const r = await api.familyRequestCode({ phone });
+    assertContract("POST /family/request-code", "response", r);
+    const v = await api.familyVerify({ phone, code: r.demoCode! });
+    assertContract("POST /family/verify", "response", v);
+    return v;
+  };
+
+  it("an unknown number gets the same answer but no code", async () => {
+    const r = await api.familyRequestCode({ phone: "+256 700 999 999" });
+    assertContract("POST /family/request-code", "response", r);
+    expect(r.demoCode).toBeUndefined();
+  });
+
+  it("a wrong code is refused", async () => {
+    await api.familyRequestCode({ phone: motherPhone });
+    await expect(api.familyVerify({ phone: motherPhone, code: "000000" })).rejects.toThrow();
+  });
+
+  it("the mother sees her own record in plain terms", async () => {
+    expect((await signIn(motherPhone)).role).toBe("MOTHER");
+    await api.createReferral(body);
+    const v = await api.familyMe();
+    assertContract("GET /family/me", "response", v);
+    expect(v.mother.name).toBe("Nakato Harriet");
+    expect(v.contacts.length).toBeGreaterThan(0);
+    expect(v.referral?.plainReason).toBeTruthy();
+    expect(v.referral?.times?.sentAt).toBeTruthy();
+    expect(v.sharing).toBeDefined();
+  });
+
+  it("a next of kin sees only what the mother shared, and never a reason, results or sharing choices", async () => {
+    await api.createReferral(body);
+    await signIn(motherPhone);
+    await api.familySetSharing({ referral: true, facility: false, urgency: true, instructions: false, reminders: false });
+    await signIn(kinPhone);
+    const v = await api.familyMe();
+    assertContract("GET /family/me", "response", v);
+    expect(v.role).toBe("KIN");
+    expect(v.contacts).toEqual([]);
+    expect(v.sharing).toBeUndefined();
+    expect(v.referral).toMatchObject({ urgency: "URGENT" });
+    expect(v.referral).not.toHaveProperty("facility");
+    expect(v.referral).not.toHaveProperty("plainReason");
+    expect(v.referral).not.toHaveProperty("times");
+    expect(v.messages.every((m) => m.kind === "REFERRAL")).toBe(true);
+    await expect(api.familySetSharing({ referral: true, facility: true, urgency: true, instructions: true, reminders: true })).rejects.toThrow();
+  });
+
+  it("stopping sharing hides the referral from the next of kin", async () => {
+    await api.createReferral(body);
+    await signIn(motherPhone);
+    await api.familySetSharing({ referral: false, facility: false, urgency: false, instructions: false, reminders: false });
+    await signIn(kinPhone);
+    expect((await api.familyMe()).referral).toBeNull();
+  });
+
+  it("a check-in is self-reported; a symptom tells her to seek care now; help alerts the clinic", async () => {
+    await signIn(motherPhone);
+    const req = { id: uid("r", 970), idemKey: "idem-fam-970", kind: "SYMPTOM" as const, recovery: ["Wound checked"], answers: [{ question: "Feeling sad or low?", answer: "NO" as const }], symptoms: ["Heavy bleeding"], clientTime: new Date(now).toISOString() };
+    assertContract("POST /family/reports", "request", req);
+    const r = await api.familyReport(req);
+    assertContract("POST /family/reports", "response", r);
+    expect(r.seekCareNow).toBe(true);
+    const help = await api.familyHelp({ id: uid("r", 971), idemKey: "idem-help-971", clientTime: new Date(now).toISOString() });
+    assertContract("POST /family/help", "response", help);
+    expect(help.told).toContain("Kamwokya HC III");
+    await api.login({ identifier: "ADM-001", passphrase: "mamacare-demo" });
+    expect((await api.adminAudit()).some((a) => a.action === "Self-reported check-in" && a.user === "Mother (self-report)")).toBe(true);
+  });
+});

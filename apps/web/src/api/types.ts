@@ -1,4 +1,5 @@
 import type {
+  FamilyHelpResponse, FamilyReportRequest, FamilyReportResponse, FamilySharingWire, FamilyVerifyResponse, FamilyViewWire,
   AdminDashboardWire, AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest, DeviceMeWire,
   DuplicateCandidateWire, FlagDetailWire, HomeSummaryWire, MessageWire, RecordContactRequest, RecordDeliveryRequest,
   MotherWire, RecordObservationRequest, ReferralDetailWire, ReferralWire, RegisterMotherRequest, SessionWire, TimelineEntryWire,
@@ -77,6 +78,12 @@ export interface Api {
   recordDelivery(motherId: string, req: RecordDeliveryRequest): Promise<MotherDto>;
   timeline(motherId: string): Promise<TimelineEntryWire[]>;
   deviceMe(): Promise<DeviceMeWire>;
+  familyRequestCode(req: { phone: string }): Promise<{ ok: true; demoCode?: string }>;
+  familyVerify(req: { phone: string; code: string }): Promise<FamilyVerifyResponse>;
+  familyMe(): Promise<FamilyViewWire>;
+  familySetSharing(req: FamilySharingWire): Promise<FamilyViewWire>;
+  familyReport(req: FamilyReportRequest): Promise<FamilyReportResponse>;
+  familyHelp(req: { id: string; idemKey: string; clientTime: string }): Promise<FamilyHelpResponse>;
 }
 
 export class NetworkError extends Error {
@@ -84,6 +91,7 @@ export class NetworkError extends Error {
 }
 
 export type {
+  FamilyHelpResponse, FamilyReportRequest, FamilyReportResponse, FamilySharingWire, FamilyVerifyResponse, FamilyViewWire,
   AdminDashboardWire, AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest, DeviceMeWire,
   DuplicateCandidateWire, FlagDetailWire, HomeSummaryWire, RecordContactRequest, RecordDeliveryRequest,
   RecordObservationRequest, RegisterMotherRequest, TimelineEntryWire,

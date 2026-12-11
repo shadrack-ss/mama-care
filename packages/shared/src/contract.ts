@@ -262,6 +262,98 @@ export const timelineEntryWire = z.object({
 
 export const deviceMeWire = z.object({ code: z.string(), label: z.string(), status: deviceStatusWire, requestedAt: iso });
 
+// ---------- Family access: the mother and her next of kin (Figma E1, F1 to F7; SRS FR-APP) ----------
+export const familyRoleWire = z.enum(['MOTHER', 'KIN']);
+
+export const familyRequestCodeRequest = z.object({ phone: z.string().min(7) });
+/**
+ * Always `ok` so callers cannot learn which numbers exist. `demoCode` is returned ONLY by demo
+ * environments that have no SMS gateway; a real server never includes it.
+ */
+export const familyRequestCodeResponse = z.object({ ok: z.literal(true), demoCode: z.string().length(6).optional() });
+export const familyVerifyRequest = z.object({ phone: z.string().min(7), code: z.string().length(6) });
+export const familyVerifyResponse = z.object({ accessToken: z.string().min(1), role: familyRoleWire, viewerName: z.string() });
+
+/** What the mother lets her next of kin see. Diagnoses, results and mood answers are never shareable. */
+export const familySharingWire = z.object({
+  referral: z.boolean(), facility: z.boolean(), urgency: z.boolean(), instructions: z.boolean(), reminders: z.boolean(),
+});
+
+export const familyContactWire = z.object({
+  n: z.number().int(),
+  at: iso,
+  facility: z.string(),
+  bp: z.object({ systolic: z.number().int(), diastolic: z.number().int() }).nullable(),
+  weightKg: z.number().nullable(),
+  hb: z.object({ value: z.number().nullable(), status: resultStatusWire }).nullable(),
+  /** True when a result is missing or out of range; the app words it plainly ("Your clinic will check it"). */
+  followUp: z.boolean(),
+  /** A short plain-language note from the clinic, for example "Low, iron tablets continued". */
+  note: z.string().optional(),
+});
+
+export const familyViewWire = z.object({
+  role: familyRoleWire,
+  viewerName: z.string(),
+  mother: z.object({
+    name: z.string(),
+    /** The fields below are for the mother only; a next of kin never receives them. */
+    weeks: z.number().int().nullable().optional(),
+    edd: z.string().date().optional(),
+    ageYears: z.number().int().optional(),
+    village: z.string().optional(),
+  }),
+  nextContact: z.object({ label: z.string(), at: iso, facility: z.string() }).nullable(),
+  /** ANC history in plain terms, for the mother only. Empty for a next of kin. */
+  contacts: z.array(familyContactWire),
+  /**
+   * A next of kin gets only the parts the mother shared. Clinical reasons never reach a next of
+   * kin; the mother sees a plain-language reason written by the server, never raw diagnosis text.
+   */
+  referral: z
+    .object({
+      state: referralStateWire,
+      urgency: urgencyWire.optional(),
+      facility: z.string().optional(),
+      facilityPhone: z.string().nullable().optional(),
+      instructions: z.string().optional(),
+      plainReason: z.string().optional(),
+      /** Mother only. When each stage happened; null until it does. */
+      times: z
+        .object({ sentAt: iso, receivedAt: iso.nullable(), expectedAt: iso.nullable(), arrivedAt: iso.nullable() })
+        .optional(),
+    })
+    .nullable(),
+  /** Mother only: where "Call my clinic" goes. */
+  clinic: z.object({ name: z.string(), phone: z.string().nullable() }).optional(),
+  /** Mother only: the next of kin she shares with, if any. */
+  kinName: z.string().nullable().optional(),
+  /** The mother's own sharing choices. Absent for a next of kin. */
+  sharing: familySharingWire.optional(),
+  messages: z.array(z.object({
+    id: z.string(), at: iso, kind: z.enum(['REFERRAL', 'REMINDER']), title: z.string(), text: z.string(), urgent: z.boolean().optional(),
+  })),
+});
+
+/** A mother's own report. Stored as SELF-REPORTED; never enters the record as a clinician observation (MH-9, APP-7). */
+export const familyReportRequest = z.object({
+  id,
+  idemKey: z.string().min(8),
+  kind: z.enum(['MOOD', 'SYMPTOM']),
+  /** Recovery checks she ticked, for example "Wound checked". */
+  recovery: z.array(z.string()),
+  answers: z.array(z.object({ question: z.string(), answer: z.enum(['YES', 'NO']) })),
+  symptoms: z.array(z.string()),
+  note: z.string().optional(),
+  clientTime: iso,
+});
+/** After a symptom report the mother is told at once to seek care without waiting for a reply (APP-4). */
+export const familyReportResponse = z.object({ ok: z.literal(true), seekCareNow: z.boolean() });
+
+/** "Tell my next of kin I need help" (Figma F5): alerts the clinic and the next of kin she shares with. */
+export const familyHelpRequest = z.object({ id, idemKey: z.string().min(8), clientTime: iso });
+export const familyHelpResponse = z.object({ ok: z.literal(true), told: z.array(z.string()) });
+
 // ---------- Admin console (page 3) ----------
 export const adminDashboardWire = z.object({
   referralsSent: z.object({ total: z.number().int(), today: z.number().int() }),
@@ -415,6 +507,12 @@ export const ROUTES = {
   'POST /admin/devices/:id/revoke': { response: adminDeviceWire },
   'GET /admin/chains/:facilityId/:type': { response: chainWire },
   'PUT /admin/chains/:facilityId/:type': { request: chainWire, response: chainWire },
+  'POST /family/request-code': { request: familyRequestCodeRequest, response: familyRequestCodeResponse },
+  'POST /family/verify': { request: familyVerifyRequest, response: familyVerifyResponse },
+  'GET /family/me': { response: familyViewWire },
+  'PUT /family/sharing': { request: familySharingWire, response: familyViewWire },
+  'POST /family/reports': { request: familyReportRequest, response: familyReportResponse },
+  'POST /family/help': { request: familyHelpRequest, response: familyHelpResponse },
   'GET /admin/audit': { response: z.array(auditEntryWire) },
   'POST /admin/demo/reset': { response: okResponse },
 } as const;
@@ -426,6 +524,13 @@ export type ReferralPayloadWire = z.infer<typeof referralPayloadWire>;
 export type ReferralDetailWire = z.infer<typeof referralDetailWire>;
 export type MessageWire = z.infer<typeof messageWire>;
 export type SessionWire = z.infer<typeof sessionWire>;
+export type FamilyViewWire = z.infer<typeof familyViewWire>;
+export type FamilySharingWire = z.infer<typeof familySharingWire>;
+export type FamilyVerifyResponse = z.infer<typeof familyVerifyResponse>;
+export type FamilyReportRequest = z.infer<typeof familyReportRequest>;
+export type FamilyReportResponse = z.infer<typeof familyReportResponse>;
+export type FamilyHelpRequest = z.infer<typeof familyHelpRequest>;
+export type FamilyHelpResponse = z.infer<typeof familyHelpResponse>;
 export type LoginResponse = z.infer<typeof loginResponse>;
 export type RecordContactRequest = z.infer<typeof recordContactRequest>;
 export type CloseRequest = z.infer<typeof closeRequest>;

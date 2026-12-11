@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { DataKey } from "../lib/storage/crypto";
 import { api, NetworkError, type Membership, type Session } from "../api";
 import { setNetwork } from "../api/mock";
 import { createWrappedKey, unlock as unwrapKey } from "../lib/storage/crypto";
@@ -18,7 +19,7 @@ interface AppState {
   devicePending: boolean;
   approveDevice: () => void;
   /** Data key, in memory only while unlocked (SDD 8.2). */
-  key: CryptoKey | null;
+  key: DataKey | null;
   locked: boolean;
   /** True when the device is offline or the demo "simulate offline" switch is on. */
   offline: boolean;
@@ -39,7 +40,7 @@ export const useApp = () => {
 export function AppProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [facilityId, setFacilityId] = useState<string | null>(null);
-  const [key, setKey] = useState<CryptoKey | null>(null);
+  const [key, setKey] = useState<DataKey | null>(null);
   const [locked, setLocked] = useState(false);
   const [facilityChosen, setFacilityChosen] = useState(true);
   const [deviceApproved, setDeviceApproved] = useState(true);

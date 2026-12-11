@@ -14,6 +14,7 @@
     "dev:api": "pnpm --filter @mama-care/api start:dev",
     "dev:worker": "pnpm --filter @mama-care/api start:worker:dev",
     "dev:web": "pnpm --filter @mama-care/web dev",
+    "dev:web:lan": "HTTPS=1 pnpm --filter @mama-care/web dev",
     "db:up": "docker compose up -d postgres",
     "db:migrate": "pnpm --filter @mama-care/api prisma:migrate",
     "db:seed": "pnpm --filter @mama-care/api prisma:seed"

@@ -38,6 +38,16 @@ pnpm test
 pnpm typecheck
 ```
 
+## Review on a phone (same Wi-Fi)
+
+```bash
+pnpm dev:web -- --host
+```
+
+Open the `http://<your-laptop-IP>:5173` address Vite prints on the phone and tap a demo account (no typing). Over plain `http://<ip>` browsers hide the encryption API, so the app runs in **demo mode**: it still works, but data on the phone is stored **unencrypted** (there is no on-screen warning, to keep the UI clean). Use it with synthetic data only.
+
+For encrypted storage on the phone, run `pnpm dev:web:lan` instead and open the `https://<ip>:5173` address (accept the self-signed certificate warning once). Push alerts and installing the app need a real HTTPS host. Before any real data is used, build with `VITE_DEMO_LOGIN=false` to remove the one-tap accounts, and serve over HTTPS only.
+
 ## Key design decisions (from the SDD)
 
 - **Phone works alone, server runs every timer.** Only the server talks to push/SMS, so only the server escalates.

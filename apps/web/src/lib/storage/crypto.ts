@@ -15,6 +15,18 @@ const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)) as
 
 export const MIN_PASSPHRASE_LENGTH = 8;
 
+/**
+ * Plain-text fallback for review builds opened over http://<ip>, where browsers hide WebCrypto
+ * (it needs a secure context). Records are only base64 encoded, NOT encrypted, and the app
+ * shows a banner while this is active. Real use requires HTTPS.
+ */
+export type PlainKey = { readonly plain: true };
+export type DataKey = CryptoKey | PlainKey;
+export const PLAIN: PlainKey = { plain: true };
+export const hasWebCrypto = () => typeof crypto !== "undefined" && !!crypto.subtle;
+export const isPlainKey = (k: unknown): k is PlainKey => !!k && (k as PlainKey).plain === true;
+const PLAIN_WRAPPED: WrappedKey = { salt: "", iv: "", wrapped: "plain", iterations: 0 };
+
 export interface WrappedKey {
   salt: string;
   iv: string;
@@ -34,8 +46,9 @@ async function deriveKek(passphrase: string, salt: Uint8Array<ArrayBuffer>, iter
 }
 
 /** Create a fresh data key and wrap it under the passphrase. */
-export async function createWrappedKey(passphrase: string): Promise<{ dataKey: CryptoKey; wrapped: WrappedKey }> {
+export async function createWrappedKey(passphrase: string): Promise<{ dataKey: DataKey; wrapped: WrappedKey }> {
   if (passphrase.length < MIN_PASSPHRASE_LENGTH) throw new Error('Passphrase too short');
+  if (!hasWebCrypto()) return { dataKey: PLAIN, wrapped: PLAIN_WRAPPED };
   const dataKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -48,7 +61,9 @@ export async function createWrappedKey(passphrase: string): Promise<{ dataKey: C
 }
 
 /** Unwrap the data key; throws on a wrong passphrase (GCM tag mismatch). */
-export async function unlock(passphrase: string, w: WrappedKey): Promise<CryptoKey> {
+export async function unlock(passphrase: string, w: WrappedKey): Promise<DataKey> {
+  if (w.wrapped === "plain") return PLAIN;
+  if (!hasWebCrypto()) throw new Error("This phone's data was saved securely. Open the https:// address to unlock it.");
   const kek = await deriveKek(passphrase, unb64(w.salt), w.iterations);
   return crypto.subtle.unwrapKey(
     'raw',
@@ -61,13 +76,15 @@ export async function unlock(passphrase: string, w: WrappedKey): Promise<CryptoK
   );
 }
 
-export async function encryptRecord(key: CryptoKey, value: unknown): Promise<{ iv: string; ct: string }> {
+export async function encryptRecord(key: DataKey, value: unknown): Promise<{ iv: string; ct: string }> {
+  if (isPlainKey(key)) return { iv: "", ct: b64(enc.encode(JSON.stringify(value))) };
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify(value))));
   return { iv: b64(iv), ct: b64(ct) };
 }
 
-export async function decryptRecord<T>(key: CryptoKey, rec: { iv: string; ct: string }): Promise<T> {
+export async function decryptRecord<T>(key: DataKey, rec: { iv: string; ct: string }): Promise<T> {
+  if (isPlainKey(key)) return JSON.parse(dec.decode(unb64(rec.ct))) as T;
   const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(rec.iv) }, key, unb64(rec.ct));
   return JSON.parse(dec.decode(pt)) as T;
 }
