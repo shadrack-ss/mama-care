@@ -54,6 +54,7 @@ export const META = {
   deviceId: 'deviceId',
   syncCursor: 'syncCursor',
   persistentStorage: 'persistentStorage',
+  session: 'session',
 } as const;
 
 export async function getWrappedKey(): Promise<WrappedKey | undefined> {

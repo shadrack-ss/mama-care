@@ -3,7 +3,7 @@ import { uuidv7 } from 'uuidv7';
 import { encryptRecord } from '../storage/crypto';
 import { db, type OutboxRow } from '../storage/db';
 
-const PRIORITY_ENTITIES = new Set(['referral', 'referral_ack', 'referral_close']);
+const PRIORITY_ENTITIES = new Set(['referral', 'referral_ack', 'referral_arrive', 'referral_close']);
 
 /**
  * Save a record and its outbox entry in ONE local transaction, so a crash cannot save one

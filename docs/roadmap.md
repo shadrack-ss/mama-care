@@ -20,5 +20,18 @@ The plan (`docs/build-plan.pdf`) is authoritative for scope and order. Pitch: Su
 - Done so far: encrypted Dexie store and outbox logic in `apps/web/src/lib` (not yet wired to screens)
 - [ ] Everything else
 
+## Web status (owner: shadrack-ss), branch `web/demo-path`
+Built against an in-memory mock of the contract (`apps/web/src/api/mock.ts`). Switch to the real API in `src/api/index.ts` once the routes exist.
+- [x] Staff ID/phone + passphrase sign-in, roles and facility from the (mock) server, 5-minute idle lock, offline unlock
+- [x] Mothers list (38), profile, ANC visit with the shared risk engine on the phone; a missing Hb raises the UNRESOLVED flag and it stays open
+- [x] Referral with payload preview, encrypted outbox, NOT YET SENT banner, replay on reconnect with idempotency keys
+- [x] Receiving desk with L1 to L4 live timers (15 s, repeat 2 min), acknowledge, arrive, outcome and close
+- [x] Minimum admin dashboard and demo reset; sync centre with a simulate-offline switch
+- [x] In-app referral alert bar and optional browser notification with no-detail text (stand-in for server Web Push)
+- [x] Encrypted offline cache of mothers and referrals (survives a reload); SMS and push message log per mother, with consent-suppressed entries
+- [ ] Real Web Push (needs server VAPID), SSE (polling every 1 s today), reminder scheduler, family access, chain editor
+- [x] The mock speaks the exact wire format in `packages/shared/src/contract.ts` (UUID ids, ISO times, upper-case enums) and is tested against it (`mock.contract.test.ts`)
+- [ ] Switch to the real API: add `httpApi.ts` implementing `WireApi` (`apps/web/src/api/wire.ts`) and select it in `api/index.ts`
+
 ## Known gaps
 Referral endpoints still trust `actorId` from the body until M1 lands. The worker records fired steps but sends nothing until the notification service exists. Risk thresholds are provisional (SRS C7/D4). Synthetic data only (D7).

@@ -1,0 +1,99 @@
+import { useQueryClient } from "@tanstack/react-query";
+import type { EntryResult, RuleFlag } from "@mama-care/shared";
+import { useCallback, useEffect, useRef } from "react";
+import { uuidv7 } from "uuidv7";
+import { api, NetworkError, type CreateReferralInput, type ReferralDto, type Visit } from "../api";
+import { decryptRecord } from "../lib/storage/crypto";
+import { db, type OutboxRow } from "../lib/storage/db";
+import { pushOutbox, saveWithOutbox } from "../lib/sync/outbox";
+import { useApp } from "./app";
+
+type Op =
+  | { entity: "referral"; value: CreateReferralInput }
+  | { entity: "referral_ack"; value: { id: string; actor: string } }
+  | { entity: "referral_arrive"; value: { id: string } }
+  | { entity: "referral_close"; value: { id: string; reason: string } }
+  | { entity: "visit"; value: { motherId: string; visit: Visit; flags: RuleFlag[] } };
+
+/**
+ * Every write lands in the encrypted outbox first and is sent after; a screen never waits
+ * on the network (SDD 5). Referral, acknowledgement and closure use the priority lane.
+ */
+export function useSync() {
+  const { key, offline, membership } = useApp();
+  const qc = useQueryClient();
+  const running = useRef(false);
+
+  const syncNow = useCallback(async () => {
+    if (!key || offline || running.current) return;
+    running.current = true;
+    try {
+      await pushOutbox(async (rows: OutboxRow[]) => {
+        const results: EntryResult[] = [];
+        for (const row of rows) {
+          try {
+            const v = await decryptRecord<Op["value"]>(key, row);
+            switch (row.entity) {
+              case "referral": await api.createReferral(v as CreateReferralInput); break;
+              case "referral_ack": { const a = v as { id: string; actor: string }; await api.acknowledge(a.id, a.actor); break; }
+              case "referral_arrive": await api.arrive((v as { id: string }).id); break;
+              case "referral_close": { const c = v as { id: string; reason: string }; await api.close(c.id, c.reason); break; }
+              case "visit": { const x = v as { motherId: string; visit: Visit; flags: RuleFlag[] }; await api.saveVisit(x.motherId, x.visit, x.flags); break; }
+            }
+            results.push({ idemKey: row.idemKey, status: "accepted", syncSeq: 0 });
+          } catch (e) {
+            if (e instanceof NetworkError) throw e;
+            results.push({ idemKey: row.idemKey, status: "rejected", reason: (e as Error).message });
+          }
+        }
+        return results;
+      });
+    } catch (e) {
+      if (!(e instanceof NetworkError)) throw e;
+    } finally {
+      running.current = false;
+      void qc.invalidateQueries();
+    }
+  }, [key, offline, qc]);
+
+  // Replay on reconnect, on app open and every few seconds while online.
+  useEffect(() => {
+    void syncNow();
+    const t = window.setInterval(() => void syncNow(), 4000);
+    return () => window.clearInterval(t);
+  }, [syncNow]);
+
+  const enqueue = useCallback(async (op: Op, id?: string) => {
+    if (!key || !membership) throw new Error("Phone is locked");
+    await saveWithOutbox(key, { entity: op.entity, id, facilityId: membership.facilityId, op: "create", value: op.value });
+    await syncNow();
+    void qc.invalidateQueries({ queryKey: ["pending"] });
+  }, [key, membership, syncNow, qc]);
+
+  return {
+    syncNow,
+    createReferral: (input: Omit<CreateReferralInput, "id" | "idemKey" | "createdAt">) => {
+      const id = uuidv7();
+      return enqueue({ entity: "referral", value: { ...input, id, idemKey: uuidv7(), createdAt: Date.now() } }, id).then(() => id);
+    },
+    acknowledge: (id: string, actor: string) => enqueue({ entity: "referral_ack", value: { id, actor } }),
+    arrive: (id: string) => enqueue({ entity: "referral_arrive", value: { id } }),
+    close: (id: string, reason: string) => enqueue({ entity: "referral_close", value: { id, reason } }),
+    saveVisit: (motherId: string, visit: Visit, flags: RuleFlag[]) => enqueue({ entity: "visit", value: { motherId, visit, flags } }),
+  };
+}
+
+/** Referrals still in the phone's outbox, shown as "Not yet sent" (REF-6). */
+export async function loadPendingReferrals(key: CryptoKey): Promise<ReferralDto[]> {
+  const rows = await db.outbox.where("entity").equals("referral").toArray();
+  const out: ReferralDto[] = [];
+  for (const r of rows) {
+    const v = await decryptRecord<CreateReferralInput>(key, r);
+    out.push({
+      id: v.id, motherId: v.motherId, fromFacilityId: v.fromFacilityId, toFacilityId: v.toFacilityId,
+      reason: v.reason, urgency: v.urgency, state: "QUEUED", referenceCode: "------",
+      dispatchedAt: v.createdAt, level: null, cycle: 0, nextDueAt: null, notYetSent: true,
+    });
+  }
+  return out;
+}

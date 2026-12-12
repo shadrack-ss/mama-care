@@ -1,0 +1,41 @@
+import type { MessageWire, MotherWire, ReferralWire, RuleFlag, SessionWire } from "@mama-care/shared";
+
+/** UI models. They are the wire DTOs from packages/shared/src/contract.ts, with times as epoch ms. */
+export type Role = SessionWire["memberships"][number]["role"];
+export type Session = SessionWire;
+export type Membership = Session["memberships"][number];
+export type MotherDto = MotherWire;
+export type MessageDto = MessageWire;
+export type Visit = NonNullable<MotherWire["visit"]>;
+export type Urgency = ReferralWire["urgency"];
+
+export type ReferralDto = Omit<ReferralWire, "dispatchedAt" | "acknowledgedAt" | "nextDueAt"> & {
+  dispatchedAt: number;
+  acknowledgedAt?: number;
+  /** Server time the next level fires; null once acknowledged or closed. */
+  nextDueAt: number | null;
+  /** Local-only: true while the referral is still in the phone's outbox. */
+  notYetSent?: boolean;
+};
+
+export interface CreateReferralInput {
+  id: string; idemKey: string; motherId: string; fromFacilityId: string; toFacilityId: string;
+  reason: string; urgency: Urgency; createdAt: number;
+}
+
+export interface Api {
+  login(identifier: string, passphrase: string): Promise<Session>;
+  listMothers(): Promise<MotherDto[]>;
+  listReferrals(): Promise<ReferralDto[]>;
+  createReferral(input: CreateReferralInput): Promise<ReferralDto>;
+  acknowledge(id: string, actorName: string): Promise<ReferralDto>;
+  arrive(id: string): Promise<ReferralDto>;
+  close(id: string, reason: string): Promise<ReferralDto>;
+  saveVisit(motherId: string, visit: Visit, flags: RuleFlag[]): Promise<MotherDto>;
+  listMessages(motherId: string): Promise<MessageDto[]>;
+  resetDemo(): Promise<void>;
+}
+
+export class NetworkError extends Error {
+  constructor() { super("No connection"); }
+}
