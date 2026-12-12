@@ -27,8 +27,9 @@ Built against an in-memory mock of the contract (`apps/web/src/api/mock.ts`). Sw
 - [x] Referral with payload preview, encrypted outbox, NOT YET SENT banner, replay on reconnect with idempotency keys
 - [x] Receiving desk with L1 to L4 live timers (15 s, repeat 2 min), acknowledge, arrive, outcome and close
 - [x] Minimum admin dashboard and demo reset; sync centre with a simulate-offline switch
-- [ ] Web Push, SSE (polling every 1 s today), reminders and SMS log, family access, chain editor
-- [ ] Offline cache of mothers survives a reload (held in memory only today)
+- [x] In-app referral alert bar and optional browser notification with no-detail text (stand-in for server Web Push)
+- [x] Encrypted offline cache of mothers and referrals (survives a reload); SMS and push message log per mother, with consent-suppressed entries
+- [ ] Real Web Push (needs server VAPID), SSE (polling every 1 s today), reminder scheduler, family access, chain editor
 - [ ] Switch to the real API (the mock uses numeric mother and facility ids; the API uses UUIDs, so the adapter must map)
 
 ## Known gaps

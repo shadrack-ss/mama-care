@@ -40,6 +40,16 @@ export interface CreateReferralInput {
   reason: string; urgency: "Urgent" | "Routine"; createdAt: number;
 }
 
+export interface MessageDto {
+  id: string; motherId: number; at: number;
+  channel: "SMS" | "PUSH";
+  to: "Receiving desk" | "Next of kin" | "Mother";
+  text: string;
+  status: "Delivered" | "Suppressed";
+  /** Why it was not sent, e.g. no consent on record (MSG-10). */
+  reason?: string;
+}
+
 export interface Api {
   login(identifier: string, passphrase: string): Promise<Session>;
   listMothers(): Promise<MotherDto[]>;
@@ -49,6 +59,7 @@ export interface Api {
   arrive(id: string): Promise<ReferralDto>;
   close(id: string, reason: string): Promise<ReferralDto>;
   saveVisit(motherId: number, visit: Visit, flags: RuleFlag[]): Promise<MotherDto>;
+  listMessages(motherId: number): Promise<MessageDto[]>;
   resetDemo(): Promise<void>;
 }
 

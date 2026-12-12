@@ -1,9 +1,11 @@
 import { facilities, mothers as seedMothers } from "./seed";
 import { ladderAt } from "./ladder";
+import { smsMessages } from "../data";
 import {
   NetworkError,
   type Api,
   type CreateReferralInput,
+  type MessageDto,
   type MotherDto,
   type ReferralDto,
   type Session,
@@ -35,7 +37,7 @@ interface StoredReferral {
   stage: "OPEN" | "ACKNOWLEDGED" | "ARRIVED" | "CLOSED";
   acknowledgedAt?: number; acknowledgedBy?: string; closedReason?: string;
 }
-interface Db { mothers: MotherDto[]; referrals: StoredReferral[] }
+interface Db { mothers: MotherDto[]; referrals: StoredReferral[]; messages?: MessageDto[] }
 
 let up = true;
 export function setNetwork(isUp: boolean) { up = isUp; }
@@ -111,6 +113,22 @@ export const mockApi: Api = {
       dispatchedAt: clock(), stage: "OPEN",
     };
     db.referrals.unshift(r);
+    const mother = db.mothers.find((m) => m.id === r.motherId);
+    const from = facilities.find((f) => f.id === r.fromFacilityId)?.name ?? "a facility";
+    const to = facilities.find((f) => f.id === r.toFacilityId)?.name ?? "the receiving facility";
+    const at = clock();
+    const mk = (m: Omit<MessageDto, "id" | "motherId" | "at">): MessageDto => ({ id: `${r.id}-${(db.messages ?? []).length}`, motherId: r.motherId, at, ...m });
+    db.messages ??= [];
+    // Alerts carry only the reference code, referring facility and urgency, never clinical detail (MSG-11).
+    const alert = `Mama Care: ${r.urgency.toLowerCase()} referral ${r.referenceCode} from ${from}. Open the app to acknowledge.`;
+    db.messages.unshift(mk({ channel: "PUSH", to: "Receiving desk", text: alert, status: "Delivered" }));
+    db.messages.unshift(mk({ channel: "SMS", to: "Receiving desk", text: alert, status: "Delivered" }));
+    // Next of kin hear only that she was referred and where, and only with consent (REG-10, MSG-13).
+    const consented = (r.motherId % 7) !== 0;
+    const kinText = smsMessages.English[2]!.replaceAll("{kin}", mother?.kin ?? "Family").replaceAll("{mother}", mother?.name ?? "her").replaceAll("{facility}", to);
+    db.messages.unshift(mk(consented
+      ? { channel: "SMS", to: "Next of kin", text: kinText, status: "Delivered" }
+      : { channel: "SMS", to: "Next of kin", text: kinText, status: "Suppressed", reason: "No SMS consent on record for this contact" }));
     save(db);
     return view(r);
   },
@@ -149,6 +167,7 @@ export const mockApi: Api = {
     save(db);
     return m;
   },
+  async listMessages(motherId) { await wait(); return (load().messages ?? []).filter((m) => m.motherId === motherId); },
   async resetDemo() { await wait(); const fresh = seed(); save(fresh); },
 };
 

@@ -1,7 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { api, facilities, type MotherDto, type ReferralDto } from "./api";
+import { api, facilities, type MessageDto, type MotherDto, type ReferralDto } from "./api";
+import { AlertBar, useReferralAlerts } from "./components/Alerts";
 import { NotYetSentBanner } from "./components/Banners";
+import { loadCache, saveCache } from "./lib/storage/cache";
 import { Back, Button, Detail, RiskTag, SectionTitle, Stat } from "./components/ui";
 import { stateLabel } from "./lib/labels";
 import { ancContactHistory } from "./api/seed";
@@ -152,12 +154,16 @@ function Postnatal({ mother, onBack, onSubmit }: { mother: MotherDto; onBack: ()
   </section>;
 }
 
-function SmsPreview({ mother, language, setLanguage, onBack }: { mother: MotherDto; language: string; setLanguage: (s: string) => void; onBack: () => void }) {
+function SmsPreview({ mother, messages: log, offline, language, setLanguage, onBack }: { mother: MotherDto; messages: MessageDto[]; offline: boolean; language: string; setLanguage: (s: string) => void; onBack: () => void }) {
   const [sent, setSent] = useState<number[]>([]);
   const facility = facilities.find((f) => ["HC IV", "RRH"].includes(f.level))!.name; const messages = smsMessages[language as keyof typeof smsMessages].map((text: string) => text.replaceAll("{facility}", facility).replaceAll("{mother}", mother.name).replaceAll("{kin}", mother.kin));
   return <section><Back onClick={onBack} /><div className="page-heading"><p className="eyebrow">{mother.name}</p><h1>SMS preview</h1><p className="muted">Messages that support the referral journey.</p></div>
     <label>Message language<select value={language} onChange={(e) => setLanguage(e.target.value)}><option>English</option><option>Luganda</option><option>Runyankole</option></select></label>
     <div className="phone-preview"><div className="phone-top">Mama Care messages</div>{messages.map((text: string, i: number) => <div className="bubble" key={text}><small>{["Referral sent", "Clinic warned", "Next of kin informed"][i]}</small><p>{text}</p><button onClick={() => setSent((current) => [...current, i])}>{sent.includes(i) ? "Sent" : "Send SMS"}</button></div>)}</div>
+    <SectionTitle title="Message log" />
+    <div className="card schedule-list">{log.length === 0
+      ? <p className="empty">{offline ? "Offline: the log loads when you reconnect." : "No messages sent for this mother yet. Create a referral to see alerts and family updates."}</p>
+      : log.map((m) => <div key={m.id}><span>{m.channel}</span><p><strong>To {m.to}</strong><small>{m.text}</small>{m.reason && <small>Not sent: {m.reason}</small>}</p><b>{m.status}</b></div>)}</div>
     <SectionTitle title="Automatic pregnancy messages" />
     <div className="card schedule-list">{pregnancySmsSchedule.map((item) => <div key={item.id}><span>{item.timing}</span><p><strong>{item.title}</strong><small>{item.message}</small></p><b>Automatic</b></div>)}</div>
     <p className="draft-note">Luganda and Runyankole text is a draft. Verify with a fluent speaker before real use.</p>
@@ -208,13 +214,24 @@ function App() {
   const refQ = useQuery({ queryKey: ["referrals"], queryFn: () => api.listReferrals(), enabled: signedIn && !offline, refetchInterval: 1000 });
   const pendQ = useQuery({ queryKey: ["pending"], queryFn: () => loadPendingReferrals(key!), enabled: !!key, refetchInterval: 1500 });
 
-  const mothers: MotherDto[] = motherQ.data ?? [];
-  const serverRefs: ReferralDto[] = refQ.data ?? [];
+  const [cache, setCache] = useState<{ mothers?: MotherDto[]; referrals?: ReferralDto[] }>({});
+  // Encrypted cache: lists survive a reload while offline (SDD 5.1).
+  useEffect(() => {
+    if (!key) return;
+    void Promise.all([loadCache<MotherDto[]>(key, "mothers"), loadCache<ReferralDto[]>(key, "referrals")]).then(([m, r]) => setCache({ mothers: m, referrals: r }));
+  }, [key]);
+  useEffect(() => { if (key && motherQ.data) void saveCache(key, "mothers", motherQ.data); }, [key, motherQ.data]);
+  useEffect(() => { if (key && refQ.data) void saveCache(key, "referrals", refQ.data); }, [key, refQ.data]);
+  const msgQ = useQuery({ queryKey: ["messages", selectedMotherId], queryFn: () => api.listMessages(selectedMotherId), enabled: signedIn && !offline && screen === "sms", refetchInterval: 2000 });
+
+  const mothers: MotherDto[] = motherQ.data ?? cache.mothers ?? [];
+  const serverRefs: ReferralDto[] = refQ.data ?? cache.referrals ?? [];
   const pending: ReferralDto[] = (pendQ.data ?? []).filter((p) => !serverRefs.some((s) => s.id === p.id));
   const referrals = useMemo(() => [...pending, ...serverRefs], [pending, serverRefs]);
 
   const role = membership?.role ?? "NURSING";
   const facilityId = membership?.facilityId ?? 1;
+  const alerts = useReferralAlerts(serverRefs, facilityId, signedIn && role !== "ADMIN");
   const selectedMother = mothers.find((m) => m.id === selectedMotherId) ?? mothers[0];
   const openCount = serverRefs.filter((r) => r.nextDueAt !== null).length;
   const urgentCount = serverRefs.filter((r) => r.urgency === "Urgent" && r.nextDueAt !== null && r.toFacilityId === facilityId).length;
@@ -234,6 +251,7 @@ function App() {
   return (
     <div className="app">
       <NotYetSentBanner pending={pending} />
+      {screen !== "referrals" && <AlertBar alerts={alerts} onOpen={() => setScreen("referrals")} />}
       <header className="header">
         <div>
           <div className="brand">Mama Care</div>
@@ -253,7 +271,7 @@ function App() {
           <>
             <section className="page-heading">
               <p className="eyebrow">{membership.facilityName}</p>
-              <h1>Good day, {session.user.name.split(" ")[0]}</h1>
+              <h1>Good day, {session.user.name.replace(/^(Dr|Sr)\.\s*/, "").split(" ")[0]}</h1>
               <p className="muted">Here is today’s maternal care overview.</p>
             </section>
             <section className="stats" aria-label="Overview">
@@ -303,7 +321,7 @@ function App() {
             }} />
         )}
         {screen === "postnatal" && <Postnatal mother={selectedMother} onBack={() => setScreen("profile")} onSubmit={(entry) => { setFeedback((c) => [{ ...entry, id: Date.now(), motherId: selectedMother.id }, ...c]); setScreen("profile"); }} />}
-        {screen === "sms" && <SmsPreview mother={selectedMother} language={language} setLanguage={setLanguage} onBack={() => setScreen("profile")} />}
+        {screen === "sms" && <SmsPreview mother={selectedMother} messages={msgQ.data ?? []} offline={offline} language={language} setLanguage={setLanguage} onBack={() => setScreen("profile")} />}
         {screen === "inbox" && <Inbox feedback={feedback} mothers={mothers} onOpen={(id) => openMother(id)} />}
         {screen === "kin" && <NextOfKinView mother={selectedMother} referral={referrals.find((r) => r.motherId === selectedMother.id)} sharing={kinSharing[selectedMother.id] ?? { referral: true, facility: true, urgency: true, instructions: true, reminders: true }} language={language} standalone={false} onBack={() => setScreen("profile")} />}
         {screen === "settings" && <Settings language={language} setLanguage={setLanguage} pendingCount={pending.length} onSyncNow={() => void sync.syncNow()} />}
