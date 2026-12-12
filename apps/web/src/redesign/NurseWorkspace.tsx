@@ -5,12 +5,9 @@ import type { HomeSummaryWire, ResultWire } from "@mama-care/shared";
 import { api, facilities, type MotherDto, type ReferralDto } from "../api";
 import type { Membership, Session } from "../api/types";
 import { isOpen, stateLabel, urgencyLabel, useNow } from "../lib/labels";
-import { DeliveryRecord } from "../screens/Delivery";
-import { FlagDetail } from "../screens/Flag";
-import { ReferralsScreen } from "../screens/Referrals";
-import { Settings } from "../screens/Settings";
 import type { useSync } from "../state/sync";
 import { Icon, type IconName } from "./Icon";
+import { DeliveryForm, FlagReview, ReferralsList, SyncCentre } from "./NurseScreens";
 import { ReferForm } from "./ReferForm";
 import { ReferralStatus } from "./ReferralStatus";
 import { RegisterForm } from "./RegisterForm";
@@ -97,7 +94,6 @@ export function NurseWorkspace({ session, membership, mothers, referrals, pendin
 }) {
   const qc = useQueryClient();
   const [page, setPage] = useState<Page>({ name: "dashboard" });
-  const [language, setLanguage] = useState("English");
   const facilityId = membership.facilityId;
   const outgoing = referrals.filter((r) => r.fromFacilityId === facilityId);
   const activeRefs = outgoing.filter((r) => isOpen(r) || r.notYetSent);
@@ -189,9 +185,7 @@ export function NurseWorkspace({ session, membership, mothers, referrals, pendin
               }} />
           )}
           {page.name === "delivery" && mother && (
-            <Legacy onBack={() => openMother(mother.id)} backLabel={mother.name}>
-              <DeliveryRecord mother={mother} defaultPlace={membership.facilityName} onBack={() => openMother(mother.id)} onSave={(req) => sync.recordDelivery(mother.id, req)} />
-            </Legacy>
+            <DeliveryForm key={mother.id} mother={mother} defaultPlace={membership.facilityName} offline={offline} onBack={() => openMother(mother.id)} onSave={(req) => sync.recordDelivery(mother.id, req)} />
           )}
           {page.name === "flag" && mother && (
             <FlagPage flagId={page.flagId} offline={offline} onBack={() => openMother(mother.id)}
@@ -208,11 +202,8 @@ export function NurseWorkspace({ session, membership, mothers, referrals, pendin
               onOpen={(id) => openMother(id)} onRecordVisit={(id) => go({ name: "visit", id })} />
           )}
           {page.name === "referrals" && (
-            <Legacy>
-              <ReferralsScreen referrals={referrals} facilityId={facilityId}
-                onOpen={(id) => go({ name: "tracker", referralId: id })} onTrack={(id) => go({ name: "tracker", referralId: id })}
-                onAction={async (a) => { if (a.type === "arrive") await sync.arrive(a.id); else await sync.close(a.id, { outcome: "CLOSED", result: a.reason ?? "Closed" }); }} />
-            </Legacy>
+            <ReferralsList referrals={referrals} facilityId={facilityId} onOpen={(id) => go({ name: "tracker", referralId: id })}
+              onArrive={async (id) => { await sync.arrive(id); }} onClose={async (id, result) => { await sync.close(id, { outcome: "CLOSED", result }); }} />
           )}
           {page.name === "tracker" && (() => {
             const r = referrals.find((x) => x.id === page.referralId);
@@ -222,10 +213,8 @@ export function NurseWorkspace({ session, membership, mothers, referrals, pendin
             );
           })()}
           {page.name === "sync" && (
-            <Legacy>
-              <Settings language={language} setLanguage={setLanguage} pendingCount={pending.length} onSyncNow={() => void sync.syncNow()}
-                onInbox={() => undefined} inboxCount={0} onSignOut={onSignOut} nameOf={(id) => mothers.find((m) => m.id === id)?.name ?? "Mother"} />
-            </Legacy>
+            <SyncCentre pendingCount={pending.length} onSyncNow={() => void sync.syncNow()} onSignOut={onSignOut}
+              nameOf={(id) => mothers.find((m) => m.id === id)?.name ?? "Mother"} />
           )}
         </main>
       </div>
@@ -625,9 +614,8 @@ function FlagPage({ flagId, offline, onBack, onAcknowledge, onRecordHb, onRefer 
 }) {
   const flagQ = useQuery({ queryKey: ["flag", flagId], queryFn: () => api.getFlag(flagId) });
   return (
-    <Legacy onBack={onBack} backLabel="Back to mother">
-      {flagQ.data ? <FlagDetail flag={flagQ.data} offline={offline} onBack={onBack} onAcknowledge={() => onAcknowledge(flagId)} onRecordHb={onRecordHb} onReferral={onRefer} /> : <p className="rd-muted">Loading…</p>}
-    </Legacy>
+    flagQ.data ? <FlagReview flag={flagQ.data} offline={offline} onBack={onBack} onAcknowledge={() => onAcknowledge(flagId)} onRecordHb={onRecordHb} onRefer={onRefer} />
+      : <Legacy onBack={onBack} backLabel="Back to mother"><p className="rd-muted">Loading…</p></Legacy>
   );
 }
 

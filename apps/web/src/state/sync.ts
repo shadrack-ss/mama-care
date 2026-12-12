@@ -117,9 +117,22 @@ export async function loadPendingReferrals(key: DataKey): Promise<ReferralDto[]>
 }
 
 
-export interface OutboxItem { id: string; label: string; sub: string; sent: boolean }
+export interface OutboxItem { id: string; label: string; sub: string; sent: boolean; seq?: number; error?: string; at?: string }
 
 /** Outbox rows and recently sent items for the sync centre (Figma D5). Decrypted on the phone only. */
+/**
+ * Remove one entry the SERVER refused (it has a recorded reason). Entries still waiting for the
+ * network can't be removed here: they are the offline guarantee.
+ */
+export async function discardRefused(seq: number): Promise<void> {
+  const row = await db.outbox.get(seq);
+  if (!row?.lastError) return;
+  await db.transaction("rw", db.outbox, db.records, async () => {
+    await db.outbox.delete(seq);
+    await db.records.update(row.entityId, { syncState: "NEEDS_ATTENTION" });
+  });
+}
+
 export async function loadOutbox(key: DataKey, nameOf: (motherId: string) => string): Promise<OutboxItem[]> {
   type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
   const describe = (entity: string, v: Any): { label: string; sub: string } => {
@@ -137,7 +150,7 @@ export async function loadOutbox(key: DataKey, nameOf: (motherId: string) => str
   };
   const pending = await db.outbox.orderBy("seq").toArray();
   const out: OutboxItem[] = [];
-  for (const r of pending) out.push({ id: `o${r.seq}`, ...describe(r.entity, await decryptRecord<Any>(key, r)), sent: false });
+  for (const r of pending) out.push({ id: `o${r.seq}`, seq: r.seq, error: r.lastError, at: r.clientTime, ...describe(r.entity, await decryptRecord<Any>(key, r)), sent: false });
   const sent = (await db.records.where("syncState").equals("ACCEPTED").toArray()).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 3);
   for (const r of sent) {
     try { out.push({ id: r.id, ...describe(r.entity, await decryptRecord<Any>(key, r)), sent: true }); } catch { /* skip unreadable */ }
