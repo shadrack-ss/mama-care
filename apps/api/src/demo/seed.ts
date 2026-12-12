@@ -75,7 +75,10 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ facilities: numb
   const nakNurse = await mkUser('NAK-002', 'Sr. Namatovu', '+256700100003', [['UG-NAK-HC4', 'NURSING']]);
   const inCharge = await mkUser('NAK-003', 'Dr. Byarugaba (in-charge)', '+256700100004', [['UG-NAK-HC4', 'CLINICAL']]);
   const district = await mkUser('DHO-001', 'District fallback contact', '+256700100005', [['UG-NAK-HC4', 'ADMIN']]);
-  await mkUser('ADM-001', 'Facility administrator', '+256700100009', [['UG-KAM-HC3', 'ADMIN'], ['UG-NAK-HC4', 'ADMIN']]);
+  // One receiving clinician at each other hospital, so any facility can receive, acknowledge and refer back.
+  const mukono = await mkUser('MUK-001', 'Dr. Ssali', '+256700100006', [['UG-MUK-HC4', 'CLINICAL']]);
+  const mbarara = await mkUser('MBA-001', 'Dr. Tumusiime', '+256700100007', [['UG-MBA-RRH', 'CLINICAL']]);
+  await mkUser('ADM-001', 'Facility administrator', '+256700100009', [['UG-KAM-HC3', 'ADMIN'], ['UG-NAK-HC4', 'ADMIN'], ['UG-MUK-HC4', 'ADMIN'], ['UG-MBA-RRH', 'ADMIN']]);
 
   // Escalation chain as configuration (ADM-5): L1 at 0 s, then +15 s per level, repeat every 2 min.
   const chain: ChainWire = {
@@ -93,6 +96,23 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ facilities: numb
     capPerRecipient: null,
   };
   await prisma.escalationChain.create({ data: { facilityId: NAK, type: 'URGENT', config: chain as unknown as object, updatedBy: district } });
+
+  // Shorter chains elsewhere: the receiving clinician, then the district fallback.
+  const simpleChain = async (code: string, place: string, first: string, firstLabel: string) => {
+    const facilityId = fac[code]!;
+    const c: ChainWire = {
+      facilityId, type: 'URGENT',
+      levels: [
+        { level: 1, label: firstLabel, place, userIds: [first], channels: ['PUSH', 'SMS'], offsetSeconds: 0 },
+        { level: 2, label: 'District fallback', place: 'District health office', userIds: [district], channels: ['PUSH', 'SMS', 'CALL'], offsetSeconds: 15 },
+      ],
+      repeatEverySeconds: 120, acknowledgeBySms: true, widenRecipients: true, capPerRecipient: null,
+    };
+    await prisma.escalationChain.create({ data: { facilityId, type: 'URGENT', config: c as unknown as object, updatedBy: district } });
+  };
+  await simpleChain('UG-MUK-HC4', 'Mukono HC IV maternity', mukono, 'On-duty clinician');
+  await simpleChain('UG-MBA-RRH', 'Mbarara RRH maternity', mbarara, 'On-duty clinician');
+  await simpleChain('UG-KAM-HC3', 'Kamwokya HC III', prossy, 'Antenatal nurse');
 
   // 38 synthetic mothers at Kamwokya HC III.
   const risk = new RiskService();

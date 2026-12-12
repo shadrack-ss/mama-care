@@ -23,12 +23,14 @@ const KAM = uid("f", 1), NAK = uid("f", 2), KIS = uid("f", 3), MUK = uid("f", 4)
 const ACCOUNTS: Record<string, SessionWire> = {
   "KAM-001": { user: { id: "u-kam-001", staffId: "KAM-001", name: "Prossy Namugga" }, memberships: [{ facilityId: KAM, facilityName: "Kamwokya HC III", role: "NURSING" }] },
   "NAK-001": { user: { id: "u-nak-001", staffId: "NAK-001", name: "Dr. Okello" }, memberships: [{ facilityId: NAK, facilityName: "Nakasero HC IV", role: "CLINICAL" }] },
+  "MUK-001": { user: { id: "u-muk-001", staffId: "MUK-001", name: "Dr. Ssali" }, memberships: [{ facilityId: MUK, facilityName: "Mukono HC IV", role: "CLINICAL" }] },
+  "MBA-001": { user: { id: "u-mba-001", staffId: "MBA-001", name: "Dr. Tumusiime" }, memberships: [{ facilityId: MBA, facilityName: "Mbarara RRH", role: "CLINICAL" }] },
   "ADM-001": { user: { id: "u-adm-001", staffId: "ADM-001", name: "Facility administrator" }, memberships: [
     { facilityId: KAM, facilityName: "Kamwokya HC III", role: "ADMIN" },
     { facilityId: NAK, facilityName: "Nakasero HC IV", role: "ADMIN" },
   ] },
 };
-const PHONES: Record<string, string> = { "+256700100001": "KAM-001", "+256700100002": "NAK-001", "+256700100009": "ADM-001" };
+const PHONES: Record<string, string> = { "+256700100001": "KAM-001", "+256700100002": "NAK-001", "+256700100006": "MUK-001", "+256700100007": "MBA-001", "+256700100009": "ADM-001" };
 
 interface StoredReferral {
   id: string; motherId: string; fromFacilityId: string; toFacilityId: string; reason: string;

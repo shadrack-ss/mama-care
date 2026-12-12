@@ -10,7 +10,8 @@ const DEMO_PASSPHRASE = "mamacare-demo";
 const DEMO = [
   { id: "KAM-001", name: "Prossy", role: "Nurse", place: "Kamwokya HC III" },
   { id: "NAK-001", name: "Dr. Okello", role: "Hospital doctor", place: "Nakasero HC IV" },
-  { id: "ADM-001", name: "Admin", role: "Facility admin", place: "Two facilities" },
+  { id: "MUK-001", name: "Dr. Ssali", role: "Hospital doctor", place: "Mukono HC IV" },
+  { id: "ADM-001", name: "Admin", role: "Facility admin", place: "All facilities" },
 ] as const;
 
 /**
