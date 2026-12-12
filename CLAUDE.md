@@ -37,4 +37,4 @@ Rebuild `packages/shared` (`pnpm build:shared`) after changing it; api and web c
 - Referral endpoints trust `actorId` from the body until M1 (auth) lands. Do not expose publicly before then.
 
 ## Working agreement
-See `docs/collaboration.md`: one owner per package, short branches per milestone, PRs to `main`, one owner for the Prisma schema and migrations, shared package changed by one person at a time.
+See `docs/collaboration.md`: one owner per package, short branches per milestone, PRs to `master`, one owner for the Prisma schema and migrations, shared package changed by one person at a time.

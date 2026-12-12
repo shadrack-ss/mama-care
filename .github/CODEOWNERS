@@ -1,6 +1,6 @@
-# Fill in real GitHub handles once the split is agreed, then enable "Require review from Code Owners" on main.
-# /apps/api/            @backend-owner
-# /apps/api/prisma/     @backend-owner
-# /apps/web/            @web-owner
-# /packages/shared/     @backend-owner @web-owner
-# /docs/api-contract.md @backend-owner @web-owner
+# Backend: ciscocherop. Web: shadrack-ss. Enable "Require review from Code Owners" on master once agreed.
+/apps/api/            @ciscocherop
+/apps/web/            @shadrack-ss
+/packages/shared/     @ciscocherop @shadrack-ss
+/docs/api-contract.md @ciscocherop @shadrack-ss
+/CLAUDE.md            @ciscocherop @shadrack-ss
