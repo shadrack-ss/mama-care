@@ -29,6 +29,9 @@ Built against an in-memory mock of the contract (`apps/web/src/api/mock.ts`). Sw
 - [x] Minimum admin dashboard and demo reset; sync centre with a simulate-offline switch
 - [x] In-app referral alert bar and optional browser notification with no-detail text (stand-in for server Web Push)
 - [x] Encrypted offline cache of mothers and referrals (survives a reload); SMS and push message log per mother, with consent-suppressed entries
+- [x] Register mother (3 steps, encrypted on-phone draft, under-18 guardian, exactly two next of kin, duplicate check screen) per Figma B1 to B4
+- [x] Admin console shell per Figma page 3: dashboard with live escalation timers, users and roles with invite, devices approve/deny/revoke, escalation chain editor (a saved chain changes the ladder for new referrals), audit log
+- [ ] Admin: messages templates, reminders policy, duplicates queue, HMIS export (placeholders in the nav); phone screens B-series done, E1/E3/E4/E8 and flag detail (C2) still to build
 - [ ] Real Web Push (needs server VAPID), SSE (polling every 1 s today), reminder scheduler, family access, chain editor
 - [x] The mock speaks the exact wire format in `packages/shared/src/contract.ts` (UUID ids, ISO times, upper-case enums) and is tested against it (`mock.contract.test.ts`)
 - [ ] Switch to the real API: add `httpApi.ts` implementing `WireApi` (`apps/web/src/api/wire.ts`) and select it in `api/index.ts`

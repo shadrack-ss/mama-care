@@ -96,3 +96,72 @@ describe("mock server matches the wire contract", () => {
     await expect(api.listReferrals()).rejects.toThrow("No connection");
   });
 });
+
+describe("registration and admin routes match the wire contract", () => {
+  const reg = {
+    id: uid("m", 777), idemKey: "idem-reg-777", facilityId: uid("f", 1), name: "Nakato Harriet", estimatedAge: 22,
+    village: "Bukoto", phone: "+256700000214", languageCode: "lg" as const, lmp: "2026-06-02", edd: "2027-03-09",
+    gravida: 2, parity: 1, bloodGroup: "O+", riskFactors: ["PREVIOUS_CAESAREAN" as const],
+    consent: { smsMother: true, shareWithKin: true, postnatalFollowUp: false, readAloud: true, recordedBy: "Prossy A." },
+    nextOfKin: [
+      { name: "Sarah Nakato", phone: "+256700000088", relationship: "Sister" },
+      { name: "Moses Nakato", phone: "+256700000099", relationship: "Spouse" },
+    ],
+    clientTime: new Date().toISOString(),
+  };
+
+  it("duplicate check finds the existing Nakato Harriet", async () => {
+    const req = { name: "Nakato Harriet", village: "Kamwokya", estimatedAge: 26 };
+    assertContract("POST /mothers/duplicate-check", "request", req);
+    const found = await api.duplicateCheck(req);
+    assertContract("POST /mothers/duplicate-check", "response", found);
+    expect(found[0]).toMatchObject({ name: "Nakato Harriet", band: "STRONG" });
+  });
+
+  it("registers a mother idempotently", async () => {
+    assertContract("POST /mothers", "request", reg);
+    const m = await api.registerMother(reg);
+    assertContract("POST /mothers", "response", m);
+    await api.registerMother(reg);
+    expect((await api.listMothers()).filter((x) => x.id === reg.id)).toHaveLength(1);
+  });
+
+  it("rejects a request with one next of kin (exactly two required)", () => {
+    expect(() => assertContract("POST /mothers", "request", { ...reg, nextOfKin: [reg.nextOfKin[0]] })).toThrow();
+  });
+
+  it("admin dashboard, users, devices, chain and audit", async () => {
+    await api.createReferral(body);
+    const dash = await api.adminDashboard();
+    assertContract("GET /admin/dashboard", "response", dash);
+    expect(dash.escalatingNow.some((e) => e.referralId === body.id)).toBe(true);
+    assertContract("GET /admin/users", "response", await api.adminUsers());
+
+    const devices = await api.adminDevices();
+    assertContract("GET /admin/devices", "response", devices);
+    const pending = devices.find((d) => d.status === "PENDING")!;
+    const approved = await api.deviceAction(pending.id, "approve");
+    assertContract("POST /admin/devices/:id/approve", "response", approved);
+    const revoked = await api.deviceAction(approved.id, "revoke");
+    assertContract("POST /admin/devices/:id/revoke", "response", revoked);
+    expect(revoked.wipedAt).toBeDefined();
+
+    const chain = await api.getChain(uid("f", 2), "URGENT");
+    assertContract("GET /admin/chains/:facilityId/:type", "response", chain);
+    assertContract("PUT /admin/chains/:facilityId/:type", "request", chain);
+    assertContract("PUT /admin/chains/:facilityId/:type", "response", await api.saveChain(chain));
+
+    const audit = await api.adminAudit();
+    assertContract("GET /admin/audit", "response", audit);
+    expect(audit.map((a) => a.action)).toEqual(expect.arrayContaining(["Created referral", "Revoked device"]));
+  });
+
+  it("a saved chain changes the ladder for new referrals only", async () => {
+    const chain = await api.getChain(uid("f", 2), "URGENT");
+    await api.saveChain({ ...chain, levels: chain.levels.map((l, i) => ({ ...l, offsetSeconds: i * 30 })) });
+    await api.createReferral(body);
+    now += 31_000;
+    const r = (await api.listReferrals()).find((x) => x.id === body.id)!;
+    expect(r.level).toBe(2); // second level at +30 s, not +15 s
+  });
+});

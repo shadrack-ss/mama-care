@@ -114,7 +114,7 @@ Template placeholders (Admin Messages): `{from_facility}`, `{code}`, `{mother}`,
 | `GET /admin/dashboard?range&districtId` | `{ referralsSent: { total, today }, ackUnder60s: { count, pct }, openEscalating, unresolvedHbFlags: { flags, mothers }, unsentOfflineItems: { items, devices }, escalatingNow: [{ referralId, mother, from, to, level, levelLabel, nextDueAt }], facilityActivity: [{ facilityId, name, referrals }], needsAttention: [{ type, label }] }`; live timers come from the SSE stream | Dashboard | demo |
 | `GET /admin/users?q&facilityId&role&status`, `POST /admin/users` (invite), `PATCH /admin/users/:id`, `GET /admin/users/export.csv` | Users and roles; staff ID, phone, per-facility roles, status (active, invited, disabled), last active. Users never pick their own role or facility | Users and roles | demo |
 | `GET /admin/devices?status`, `POST /admin/devices/:id/approve`, `/deny`, `/revoke` | Approve before a phone can hold patient data; revoke wipes it on next contact (also by push to the service worker) | Devices | demo |
-| `GET /admin/chains?facilityId&type`, `PUT /admin/chains/:facilityId/:type` | Chain per facility and referral type (`URGENT | ROUTINE | MENTAL_HEALTH`): levels `{ level, label, userIds or role, channels (PUSH, SMS, CALL), offsetSeconds }`, `repeatEverySeconds`, `acknowledgeBySms: boolean`. Saving versions the chain; running referrals keep the version they started with | Escalation chain | demo |
+| `GET /admin/chains/:facilityId/:type`, `PUT /admin/chains/:facilityId/:type` | Chain per facility and referral type (`URGENT | ROUTINE | MENTAL_HEALTH`): levels `{ level, label, userIds or role, channels (PUSH, SMS, CALL), offsetSeconds }`, `repeatEverySeconds`, `acknowledgeBySms: boolean`. Saving versions the chain; running referrals keep the version they started with | Escalation chain | demo |
 | `GET /admin/audit?q&range&userId&action&cursor`, `GET /admin/audit/export.csv` | Append-only, hash-chained: `{ at, user, action, record, device, result }`. Every read and write of a mother's record and every admin action is logged | Audit log | demo |
 | `GET /admin/audit/verify` | Walks the hash chain and reports the first break, if any | Audit log | later |
 | `GET /admin/duplicates?status`, `GET /admin/duplicates/:id`, `POST /admin/duplicates/:id/resolve` | Queue of probable duplicates with match percent and a side-by-side comparison; `resolve` takes `{ decision: LINK | DIFFERENT_PERSON | TRANSFER }`. Nothing merges without a person confirming | Duplicates | later |
@@ -145,7 +145,12 @@ Template placeholders (Admin Messages): `{from_facility}`, `{code}`, `{mother}`,
 | O5 | Does the family SMS code reuse the same SMS provider interface? | D1 SMS gateway not selected |
 | O6 | Dashboard `range` and `districtId`: is a district a first-class entity, or derived from the facility list? | Admin dashboard scope |
 
+## Enforced by schema today
+
+`packages/shared/src/contract.ts` `ROUTES` has request and response schemas for: login, mothers list, referrals (list, create, acknowledge, arrive, close), visits, per-mother messages, **mother registration, duplicate check, admin dashboard, users (list, invite), devices (list, approve, deny, revoke), escalation chain (get, put) and audit log**. The web mock is tested against all of them. Routes in this document without a schema yet (home summary, flags, delivery, templates, reminder policy, duplicates queue, HMIS export, family access) are agreed in prose only; add the schema to `contract.ts` in the same PR that implements them.
+
 ## Change log
 
+- v1.1: schemas added for registration (`registerMotherRequest`, exactly two next of kin, guardian when under 18), duplicate check, and the admin routes listed above; `GET /admin/chains/:facilityId/:type` now path-style to match `PUT`.
 - v1: added access and device flow, registration and duplicates, flag detail and acknowledge, delivery, escalation ladder detail, sync centre, message log statuses, full admin console, family access, SSE and push; role matrix; open questions.
 - v0: initial list from the build plan (merged in #1 without a backend review).

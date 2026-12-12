@@ -9,7 +9,8 @@ import { isUrgent, stateLabel, urgencyLabel } from "./lib/labels";
 import { uid } from "./api/ids";
 import { ancContactHistory } from "./api/seed";
 import { pregnancySmsSchedule, smsMessages } from "./data";
-import { Admin } from "./screens/Admin";
+import { AdminConsole } from "./screens/admin/Admin";
+import { RegisterMother } from "./screens/Register";
 import { AncForm, FlagList } from "./screens/Anc";
 import { CreateReferral, ReferralsScreen, Tracker } from "./screens/Referrals";
 import { Settings } from "./screens/Settings";
@@ -31,7 +32,8 @@ type Screen =
   | "inbox"
   | "kin"
   | "settings"
-  | "admin";
+  | "admin"
+  | "register";
 type Referral = ReferralDto;
 
 const navItems: { label: string; screen: Screen; icon: string }[] = [
@@ -49,11 +51,11 @@ function MotherRow({ mother, onClick }: { mother: MotherDto; onClick: () => void
   </button>;
 }
 
-function MothersScreen({ mothers, onOpen }: { mothers: MotherDto[]; onOpen: (id: string) => void }) {
+function MothersScreen({ mothers, onOpen, onRegister }: { mothers: MotherDto[]; onOpen: (id: string) => void; onRegister: () => void }) {
   const [search, setSearch] = useState("");
   const filtered = mothers.filter((m) => m.name.toLowerCase().includes(search.toLowerCase()));
   return <section>
-    <div className="page-heading"><p className="eyebrow">Care registry</p><h1>Mothers</h1><p className="muted">{mothers.length} mothers in active care</p></div>
+    <div className="page-heading"><p className="eyebrow">Care registry</p><h1>Mothers</h1><p className="muted">{mothers.length} mothers in active care</p><Button variant="outline" onClick={onRegister}>Register mother</Button></div>
     <label className="search-label">Search mothers
       <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name" />
     </label>
@@ -247,6 +249,7 @@ function App() {
 
   if (!signedIn) return <div className="app"><main className="main main--signin"><SignIn /></main></div>;
   if (locked || !key) return <div className="app"><main className="main main--signin"><Unlock /></main></div>;
+  if (role === "ADMIN") return <AdminConsole />;
   if (!selectedMother) return <div className="app"><main className="main"><p className="muted">{offline ? "Offline: no cached mothers on this phone yet." : "Loading…"}</p></main></div>;
 
   return (
@@ -260,7 +263,7 @@ function App() {
         </div>
         <div className="header-actions">
           {(offline || pending.length > 0) && <span className="offline-badge">{offline ? "Offline" : "Syncing"} · {pending.length} not yet sent</span>}
-          {role !== "ADMIN" && <button className="inbox-button" onClick={() => setScreen("inbox")} aria-label={`${feedback.length} notifications`}>
+          {<button className="inbox-button" onClick={() => setScreen("inbox")} aria-label={`${feedback.length} notifications`}>
             Inbox {feedback.length > 0 && <span>{feedback.length}</span>}
           </button>}
           <button className="logout" onClick={signOut}>Log out</button>
@@ -281,12 +284,14 @@ function App() {
               <Stat value={urgentCount} label="Awaiting you" hint="needs acknowledgement" urgent={urgentCount > 0} />
               <Stat value={pending.length} label="Not yet sent" hint={pending.length ? "send on reconnect" : "all synced"} />
             </section>
+            <Button className="register-cta" onClick={() => setScreen("register")}>Register mother</Button>
             <SectionTitle title="Recent mothers" action="View all" onAction={() => setScreen("mothers")} />
             <div className="card list-card">{mothers.slice(0, 4).map((m) => <MotherRow key={m.id} mother={m} onClick={() => openMother(m.id)} />)}</div>
           </>
         )}
 
-        {screen === "mothers" && <MothersScreen mothers={mothers} onOpen={openMother} />}
+        {screen === "mothers" && <MothersScreen mothers={mothers} onOpen={openMother} onRegister={() => setScreen("register")} />}
+        {screen === "register" && <RegisterMother offline={offline} onBack={() => setScreen("mothers")} onSubmit={(req) => sync.registerMother(req)} onOpenExisting={(id) => openMother(id)} />}
         {screen === "profile" && (
           <Profile mother={selectedMother} visit={selectedMother.visit} role="Clinician"
             husband={husbands[selectedMother.id] ?? { name: selectedMother.kin, phone: selectedMother.phone }}
@@ -326,7 +331,6 @@ function App() {
         {screen === "inbox" && <Inbox feedback={feedback} mothers={mothers} onOpen={(id) => openMother(id)} />}
         {screen === "kin" && <NextOfKinView mother={selectedMother} referral={referrals.find((r) => r.motherId === selectedMother.id)} sharing={kinSharing[selectedMother.id] ?? { referral: true, facility: true, urgency: true, instructions: true, reminders: true }} language={language} standalone={false} onBack={() => setScreen("profile")} />}
         {screen === "settings" && <Settings language={language} setLanguage={setLanguage} pendingCount={pending.length} onSyncNow={() => void sync.syncNow()} />}
-        {screen === "admin" && <Admin referrals={serverRefs} onReset={async () => { await api.resetDemo(); await qc.invalidateQueries(); }} />}
       </main>
 
       <nav className="bottom-nav" aria-label="Main navigation">
