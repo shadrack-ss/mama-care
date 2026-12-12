@@ -7,10 +7,11 @@ import type { Membership, Session } from "../api/types";
 import { isOpen, stateLabel, urgencyLabel, useNow } from "../lib/labels";
 import { DeliveryRecord } from "../screens/Delivery";
 import { FlagDetail } from "../screens/Flag";
-import { CreateReferral, ReferralsScreen, Tracker } from "../screens/Referrals";
+import { ReferralsScreen, Tracker } from "../screens/Referrals";
 import { Settings } from "../screens/Settings";
 import type { useSync } from "../state/sync";
 import { Icon, type IconName } from "./Icon";
+import { ReferForm } from "./ReferForm";
 import { RegisterForm } from "./RegisterForm";
 import { VisitForm } from "./VisitForm";
 
@@ -180,13 +181,11 @@ export function NurseWorkspace({ session, membership, mothers, referrals, pendin
               onSave={(observations) => sync.saveVisit(mother.id, observations)} />
           )}
           {page.name === "refer" && mother && (
-            <Legacy onBack={() => openMother(mother.id)} backLabel={mother.name}>
-              <CreateReferral mother={mother} fromFacilityId={facilityId} offline={offline}
-                onSend={async (form) => {
-                  const id = await sync.createReferral({ motherId: mother.id, fromFacilityId: facilityId, toFacilityId: form.toFacilityId, reason: form.reason, urgency: form.urgency });
-                  go({ name: "tracker", referralId: id });
-                }} />
-            </Legacy>
+            <ReferForm key={mother.id} mother={mother} fromFacilityId={facilityId} offline={offline} onCancel={() => openMother(mother.id)}
+              onSend={async (form) => {
+                const id = await sync.createReferral({ motherId: mother.id, fromFacilityId: facilityId, toFacilityId: form.toFacilityId, reason: form.reason, urgency: form.urgency });
+                go({ name: "tracker", referralId: id });
+              }} />
           )}
           {page.name === "delivery" && mother && (
             <Legacy onBack={() => openMother(mother.id)} backLabel={mother.name}>
