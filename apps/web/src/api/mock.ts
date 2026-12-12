@@ -1,5 +1,5 @@
 import { evaluate, type FamilyViewWire, type LoginResponse, type ReferralPayloadWire } from "@mama-care/shared";
-import type { FlagDetailWire, TimelineEntryWire, AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, DuplicateCandidateWire, MessageWire, MotherWire, ReferralWire, SessionWire } from "@mama-care/shared";
+import type { FlagDetailWire, TimelineEntryWire, AdminUserWire, AuditEntryWire, ChainWire, DuplicateCandidateWire, MessageWire, MotherWire, ReferralWire, SessionWire } from "@mama-care/shared";
 import { pregnancySmsSchedule, smsMessages } from "../data";
 import { seedNumber, uid } from "./ids";
 import { ladderAt } from "./ladder";
@@ -23,13 +23,11 @@ const KAM = uid("f", 1), NAK = uid("f", 2), KIS = uid("f", 3), MUK = uid("f", 4)
 const ACCOUNTS: Record<string, SessionWire> = {
   "KAM-001": { user: { id: "u-kam-001", staffId: "KAM-001", name: "Prossy Namugga" }, memberships: [{ facilityId: KAM, facilityName: "Kamwokya HC III", role: "NURSING" }] },
   "NAK-001": { user: { id: "u-nak-001", staffId: "NAK-001", name: "Dr. Okello" }, memberships: [{ facilityId: NAK, facilityName: "Nakasero HC IV", role: "CLINICAL" }] },
-  "NEW-001": { user: { id: "u-new-001", staffId: "NEW-001", name: "Ruth Mukasa" }, memberships: [{ facilityId: KIS, facilityName: "Kisenyi HC II", role: "NURSING" }] },
   "ADM-001": { user: { id: "u-adm-001", staffId: "ADM-001", name: "Facility administrator" }, memberships: [
     { facilityId: KAM, facilityName: "Kamwokya HC III", role: "ADMIN" },
     { facilityId: NAK, facilityName: "Nakasero HC IV", role: "ADMIN" },
   ] },
 };
-const ACCOUNT_DEVICE: Record<string, string> = { "NEW-001": "d-32" }; // this demo account signs in from a phone awaiting approval
 const PHONES: Record<string, string> = { "+256700100001": "KAM-001", "+256700100002": "NAK-001", "+256700100009": "ADM-001" };
 
 interface StoredReferral {
@@ -44,7 +42,7 @@ interface StoredReferral {
 }
 interface Db {
   mothers: MotherWire[]; referrals: StoredReferral[]; messages?: MessageWire[];
-  users?: AdminUserWire[]; devices?: AdminDeviceWire[]; chains?: Record<string, ChainWire>; audit?: AuditEntryWire[];
+  users?: AdminUserWire[]; chains?: Record<string, ChainWire>; audit?: AuditEntryWire[];
   flags?: StoredFlag[]; events?: (TimelineEntryWire & { motherId: string })[];
   family?: { sharing: Record<string, FamilyViewWire["sharing"]>; codes: Record<string, string>; reports: unknown[] };
 }
@@ -114,14 +112,6 @@ function seedAdmin(db: Db): Db {
     { id: "u-4", name: "Peter K.", staffId: "MK-0031", facilityId: MUK, facilityName: "Mukono HC IV", roleLabel: "Clinician, Receiving", status: "ACTIVE", lastActiveAt: mins(60) },
     { id: "u-5", name: "Jane N.", staffId: "MB-0090", facilityId: MBA, facilityName: "Mbarara RRH", roleLabel: "Receiving clinician", status: "ACTIVE", lastActiveAt: mins(12) },
   ];
-  db.devices ??= [
-    { id: "d-31", code: "D-31", label: "Android · Chrome 128", userName: "Prossy A.", facilityName: "Kamwokya HC III", firstSeenAt: mins(30), lastSyncAt: null, status: "PENDING" },
-    { id: "d-32", code: "D-32", label: "Android · Chrome 127", userName: "Ruth M.", facilityName: "Kisenyi HC II", firstSeenAt: mins(53), lastSyncAt: null, status: "PENDING" },
-    { id: "d-21", code: "D-21", label: "Android · Chrome 126", userName: "Dr. Okello", facilityName: "Nakasero HC IV", firstSeenAt: days(10), lastSyncAt: mins(5), status: "APPROVED" },
-    { id: "d-22", code: "D-22", label: "Android · Samsung Internet", userName: "Peter K.", facilityName: "Mukono HC IV", firstSeenAt: days(14), lastSyncAt: mins(60), status: "APPROVED" },
-    { id: "d-23", code: "D-23", label: "Windows · Edge 131", userName: "Jane N.", facilityName: "Mbarara RRH", firstSeenAt: days(11), lastSyncAt: mins(12), status: "APPROVED" },
-    { id: "d-10", code: "D-10", label: "Android · Chrome 120", userName: "Agnes L.", facilityName: "Kisenyi HC II", firstSeenAt: days(32), lastSyncAt: days(21), status: "REVOKED", wipedAt: days(10) },
-  ];
   db.chains ??= {};
   db.audit ??= [];
   db.flags ??= [];
@@ -183,7 +173,6 @@ function event(db: Db, motherId: string, kind: TimelineEntryWire["kind"], title:
   db.events.unshift({ motherId, at: iso0(clock()), kind, title, detail });
 }
 let currentFacility: string = KAM;
-let currentDevice: string | undefined;
 const RULE_TEXT: Record<string, string> = {
   MISSING_HB: 'IF Hb is "not performed" AND no Hb result is recorded within 14 days THEN flag "Haemoglobin unresolved". Repeat reminder every 7 days.',
 };
@@ -288,10 +277,8 @@ export const mockWireApi: WireApi = {
     if (!session || passphrase !== DEMO_PASSPHRASE) throw new Error("Staff ID or passphrase not recognised");
     currentUser = session.user.name;
     currentFacility = session.memberships[0]!.facilityId;
-    currentDevice = ACCOUNT_DEVICE[session.user.staffId];
     const db = load(); log(db, "Signed in", session.user.staffId); save(db);
-    const dev = currentDevice ? db.devices!.find((d) => d.id === currentDevice) : undefined;
-    const out: SessionWire = dev ? { ...session, device: { code: dev.code, label: dev.label, status: dev.status, requestedAt: dev.firstSeenAt } } : session;
+    const out: SessionWire = session;
     mockSession = out;
     return { accessToken: `mock.${session.user.staffId}.${clock()}`, session: out } satisfies LoginResponse;
   },
@@ -531,12 +518,6 @@ export const mockWireApi: WireApi = {
     const db = load();
     return (db.events ?? []).filter((e) => e.motherId === motherId).map(({ motherId: _m, ...e }) => e).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   },
-  async deviceMe() {
-    await wait();
-    const d = (load().devices ?? []).find((x) => x.id === currentDevice);
-    if (!d) return { code: "D-21", label: "Android · Chrome", status: "APPROVED" as const, requestedAt: iso(clock()) };
-    return { code: d.code, label: d.label, status: d.status, requestedAt: d.firstSeenAt };
-  },
 
   async duplicateCheck(req) {
     await wait();
@@ -588,7 +569,6 @@ export const mockWireApi: WireApi = {
     for (const r of refs) counts.set(r.fromFacilityId, (counts.get(r.fromFacilityId) ?? 0) + 1);
     const unresolvedFlags = (db.flags ?? []).filter((f) => f.kind === "UNRESOLVED" && f.status !== "RESOLVED");
     const unresolved = [...new Set(unresolvedFlags.map((f) => f.motherId))];
-    const pendingDevices = db.devices!.filter((d) => d.status === "PENDING").length;
     const invited = db.users!.filter((u) => u.status === "INVITED");
     return {
       referralsSent: { total: refs.length, today: refs.filter((r) => now - Date.parse(r.dispatchedAt) < 86_400_000).length },
@@ -606,7 +586,6 @@ export const mockWireApi: WireApi = {
       }),
       facilityActivity: [...counts].map(([facilityId, referrals]) => ({ facilityId, name: fname(facilityId), referrals })).sort((a, b) => b.referrals - a.referrals).slice(0, 5),
       needsAttention: [
-        ...(pendingDevices ? [{ type: "DEVICES_PENDING" as const, label: `${pendingDevices} device${pendingDevices === 1 ? "" : "s"} waiting for approval` }] : []),
         ...invited.map((u) => ({ type: "INVITED_NOT_SIGNED_IN" as const, label: `${u.name} invited, not yet signed in` })),
       ],
     };
@@ -626,18 +605,6 @@ export const mockWireApi: WireApi = {
     log(db, "Invited user", u.name);
     save(db);
     return u;
-  },
-  async adminDevices() { await wait(); return load().devices!; },
-  async deviceAction(id, action) {
-    await wait();
-    const db = load();
-    const d = db.devices!.find((x) => x.id === id);
-    if (!d) throw new Error("Device not found");
-    if (action === "approve") d.status = "APPROVED";
-    else { d.status = "REVOKED"; d.wipedAt = iso(clock()); }
-    log(db, action === "approve" ? "Approved device" : action === "deny" ? "Denied device" : "Revoked device", d.code);
-    save(db);
-    return d;
   },
   async getChain(facilityId, type) { await wait(); return chainOf(load(), facilityId, type); },
   async saveChain(chain) {

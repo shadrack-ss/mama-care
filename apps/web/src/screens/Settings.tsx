@@ -43,7 +43,6 @@ export function Settings({ language, setLanguage, pendingCount, onSyncNow, onInb
       </div>
       <h3 className="home-h2">This phone</h3>
       <div className="phone-card"><dl>
-        <div><dt>Device</dt><dd>{session?.device?.status === "PENDING" ? "Awaiting approval" : "Approved"}</dd></div>
         <div><dt>Local storage</dt><dd>Protected · {used}% used</dd></div>
         <div><dt>Data locks after</dt><dd>5 min idle</dd></div>
         <div><dt>Notifications</dt><dd>{perm === "granted" ? "Allowed" : perm === "denied" ? "Blocked" : "Not enabled"}</dd></div>

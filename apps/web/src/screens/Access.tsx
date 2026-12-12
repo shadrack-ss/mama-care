@@ -3,39 +3,6 @@ import { api } from "../api";
 import { Button } from "../components/ui";
 import { useApp } from "../state/app";
 
-/** Device needs approval (Figma A3). No patient data is stored on the phone until an administrator approves it. */
-export function DevicePending() {
-  const { session, signOut } = useApp();
-  const [status, setStatus] = useState(session?.device?.status ?? "PENDING");
-  const [checked, setChecked] = useState(false);
-  const { approveDevice } = useApp();
-  async function check() {
-    const d = await api.deviceMe();
-    setStatus(d.status); setChecked(true);
-    if (d.status === "APPROVED") approveDevice();
-  }
-  useEffect(() => { const t = setInterval(() => void check(), 5000); return () => clearInterval(t); }, []);
-  const dev = session?.device;
-  return (
-    <section className="signin-card">
-      <div className="logo-mark" aria-hidden="true">⏳</div>
-      <h1>This device needs approval</h1>
-      <p className="muted">Your administrator has been notified. Until it is approved, no patient data is stored on this phone.</p>
-      <dl className="payload" style={{ textAlign: "left" }}>
-        <div><dt>Device</dt><dd>{dev?.label}</dd></div>
-        <div><dt>Requested</dt><dd>{dev ? new Date(dev.requestedAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}</dd></div>
-        <div><dt>Facility</dt><dd>{session?.memberships[0]?.facilityName}</dd></div>
-        <div><dt>Signed in as</dt><dd>{session?.user.name}</dd></div>
-        <div><dt>Status</dt><dd>{status === "PENDING" ? "Waiting for approval" : status === "REVOKED" ? "Denied or revoked" : "Approved"}</dd></div>
-      </dl>
-      {checked && status === "PENDING" && <p className="muted" role="status">Still waiting.</p>}
-      <Button onClick={() => void check()}>Check status</Button>
-      <Button variant="outline" onClick={signOut}>Sign out</Button>
-      <p className="muted">If this device is later revoked, the app signs out and erases its local data.</p>
-    </section>
-  );
-}
-
 /** Choose facility (Figma A4): one session, a different role at each facility. Access is checked by the server on every request. */
 export function ChooseFacility() {
   const { session, setFacility, membership } = useApp();

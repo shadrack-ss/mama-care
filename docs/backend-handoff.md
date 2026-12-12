@@ -26,7 +26,7 @@ The receiving clinician cannot see the sender's mothers through `GET /mothers` (
 - `/sync/push`, `/sync/pull`, `/sync/status` removed. The phone replays queued writes through the normal routes with idempotency keys.
 - `unsentOfflineItems` on the dashboard: always `{ items: 0, devices: 0 }`.
 - Offline unlock (A2) and outbox notes: purely client-side, not in the contract.
-- Device approval downgraded to **later**.
+- Device approval is **removed** (v2.3): access is controlled by users and roles per facility.
 
 ## Your decisions, recorded
 

@@ -10,7 +10,6 @@ const DEMO = [
   ["KAM-001", "Prossy, nurse at Kamwokya HC III (sender)"],
   ["NAK-001", "Dr. Okello, Nakasero HC IV (receiving desk)"],
   ["ADM-001", "Facility administrator (two facilities)"],
-  ["NEW-001", "Ruth, new phone awaiting approval"],
 ] as const;
 
 function Passphrase({ value, onChange, autoFocus }: { value: string; onChange: (v: string) => void; autoFocus?: boolean }) {

@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { api, facilities, type AdminDeviceWire, type ChainWire } from "../../api";
+import { api, facilities, type ChainWire } from "../../api";
 import { useNow } from "../../lib/labels";
 import { useApp } from "../../state/app";
 
-export type AdminPage = "dashboard" | "users" | "devices" | "chain" | "messages" | "reminders" | "audit" | "duplicates" | "hmis";
+export type AdminPage = "dashboard" | "users"  | "chain" | "messages" | "reminders" | "audit" | "duplicates" | "hmis";
 
 const NAV: [AdminPage, string][] = [
-  ["dashboard", "Dashboard"], ["users", "Users and roles"], ["devices", "Devices"], ["chain", "Escalation chain"],
+  ["dashboard", "Dashboard"], ["users", "Users and roles"], ["chain", "Escalation chain"],
   ["messages", "Messages"], ["reminders", "Reminders"], ["audit", "Audit log"], ["duplicates", "Duplicates"], ["hmis", "HMIS export"],
 ];
 const LATER: Partial<Record<AdminPage, string>> = {
@@ -43,7 +43,6 @@ export function AdminConsole() {
       <main className="admin-main">
         {page === "dashboard" && <DashboardPage />}
         {page === "users" && <UsersPage />}
-        {page === "devices" && <DevicesPage />}
         {page === "chain" && <ChainPage />}
         {page === "audit" && <AuditPage />}
         {LATER[page] && <Later title={NAV.find(([k]) => k === page)![1]} note={LATER[page]!} />}
@@ -148,36 +147,6 @@ function UsersPage() {
             <td><span className={`chip ${u.status === "ACTIVE" ? "chip--green" : "chip--amber"}`}>{u.status === "ACTIVE" ? "Active" : "Invited"}</span></td><td>{ago(u.lastActiveAt)}</td></tr>
         ))}</tbody>
       </table>
-    </section>
-  );
-}
-
-function DevicesPage() {
-  const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["admin", "devices"], queryFn: () => api.adminDevices(), refetchInterval: 3000 });
-  const [pendingOnly, setPendingOnly] = useState(false);
-  const act = useMutation({ mutationFn: (a: { id: string; action: "approve" | "deny" | "revoke" }) => api.deviceAction(a.id, a.action), onSuccess: () => void qc.invalidateQueries({ queryKey: ["admin"] }) });
-  const all = q.data ?? [];
-  const pending = all.filter((d) => d.status === "PENDING").length;
-  const rows: AdminDeviceWire[] = pendingOnly ? all.filter((d) => d.status === "PENDING") : all;
-  return (
-    <section>
-      <header className="admin-head"><div><h1>Devices</h1><p className="muted">Approve a phone before it can hold patient data. Revoking wipes it on its next connection.</p></div>
-        <div className="admin-actions"><button className={`btn btn--outline ${pendingOnly ? "on" : ""}`} onClick={() => setPendingOnly(!pendingOnly)}>Pending only</button></div></header>
-      {pending > 0 && <div className="banner-amber"><strong>{pending} device{pending === 1 ? " is" : "s are"} waiting for approval</strong> Check the person and phone before approving.</div>}
-      <table className="grid">
-        <thead><tr><th>Device</th><th>User</th><th>Facility</th><th>First seen</th><th>Last sync</th><th>Status</th><th>Action</th></tr></thead>
-        <tbody>{rows.map((d) => (
-          <tr key={d.id} className={d.status === "PENDING" ? "row-pending" : ""}>
-            <td><strong>{d.label}</strong></td><td>{d.userName}</td><td>{d.facilityName}</td><td>{ago(d.firstSeenAt)}</td><td>{ago(d.lastSyncAt)}</td>
-            <td><span className={`chip ${d.status === "APPROVED" ? "chip--green" : d.status === "PENDING" ? "chip--amber" : "chip--pink"}`}>{d.status[0] + d.status.slice(1).toLowerCase()}</span></td>
-            <td>{d.status === "PENDING" && <><button className="btn" onClick={() => act.mutate({ id: d.id, action: "approve" })}>Approve</button> <button className="btn btn--danger" onClick={() => act.mutate({ id: d.id, action: "deny" })}>Deny</button></>}
-              {d.status === "APPROVED" && <button className="btn btn--danger" onClick={() => { if (window.confirm(`Revoke ${d.label}? It will be wiped on its next connection.`)) act.mutate({ id: d.id, action: "revoke" }); }}>Revoke</button>}
-              {d.status === "REVOKED" && <span className="muted">Wiped {ago(d.wipedAt ?? null)}</span>}</td>
-          </tr>
-        ))}</tbody>
-      </table>
-      <div className="banner-blue">Revoked phones lose access immediately. Their local data is erased the next time the app connects, and encrypted data stays unreadable without the user’s passphrase.</div>
     </section>
   );
 }
