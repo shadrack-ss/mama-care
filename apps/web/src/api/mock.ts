@@ -385,6 +385,16 @@ export const mockWireApi: WireApi = {
     return motherView(db, m);
   },
   async listMessages(motherId) { await wait(); return (load().messages ?? []).filter((m) => m.motherId === motherId); },
+  async familyDemoAccounts() {
+    await wait();
+    const out: { phone: string; name: string; role: "MOTHER" | "KIN"; relation: string }[] = [];
+    for (const m of load().mothers) {
+      if (m.phone) out.push({ phone: m.phone, name: m.name, role: "MOTHER", relation: `Mother · ${m.village}` });
+      const kp = kinPhone(m);
+      if (kp) out.push({ phone: `+${kp}`, name: m.kin ?? "Next of kin", role: "KIN", relation: `Next of kin of ${m.name}` });
+    }
+    return out;
+  },
   async familyRequestCode({ phone }) {
     await wait();
     const db = load();

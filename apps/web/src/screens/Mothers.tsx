@@ -31,11 +31,11 @@ export function matchesSearch(m: Pick<MotherDto, "name" | "code" | "village" | "
 }
 
 /** Mothers list with filter chips and search (Figma E2). */
-export function MothersList({ mothers, unsentMotherIds, initial = "all", onOpen, onRegister }: {
-  mothers: MotherDto[]; unsentMotherIds: Set<string>; initial?: MotherFilter; onOpen: (id: string) => void; onRegister: () => void;
+export function MothersList({ mothers, unsentMotherIds, initial = "all", initialQuery = "", onOpen, onRegister }: {
+  mothers: MotherDto[]; unsentMotherIds: Set<string>; initial?: MotherFilter; initialQuery?: string; onOpen: (id: string) => void; onRegister: () => void;
 }) {
   const [filter, setFilter] = useState<MotherFilter>(initial);
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(initialQuery);
   const [limit, setLimit] = useState(PAGE);
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => setLimit(PAGE), [q, filter]);

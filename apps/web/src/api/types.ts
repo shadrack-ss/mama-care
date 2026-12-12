@@ -1,5 +1,5 @@
 import type {
-  FamilyHelpResponse, FamilyReportRequest, FamilyReportResponse, FamilySharingWire, FamilyVerifyResponse, FamilyViewWire,
+  FamilyDemoAccountWire, FamilyHelpResponse, FamilyReportRequest, FamilyReportResponse, FamilySharingWire, FamilyVerifyResponse, FamilyViewWire,
   AdminDashboardWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest,
   DuplicateCandidateWire, FlagDetailWire, HomeSummaryWire, MessageWire, RecordContactRequest, RecordDeliveryRequest,
   MotherWire, RecordObservationRequest, ReferralDetailWire, ReferralWire, RegisterMotherRequest, SessionWire, TimelineEntryWire,
@@ -75,6 +75,7 @@ export interface Api {
   recordObservation(motherId: string, req: RecordObservationRequest): Promise<MotherDto>;
   recordDelivery(motherId: string, req: RecordDeliveryRequest): Promise<MotherDto>;
   timeline(motherId: string): Promise<TimelineEntryWire[]>;
+  familyDemoAccounts(): Promise<FamilyDemoAccountWire[]>;
   familyRequestCode(req: { phone: string }): Promise<{ ok: true; demoCode?: string }>;
   familyVerify(req: { phone: string; code: string }): Promise<FamilyVerifyResponse>;
   familyMe(): Promise<FamilyViewWire>;

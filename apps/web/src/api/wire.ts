@@ -1,5 +1,5 @@
 import type {
-  FamilyHelpResponse, FamilyReportRequest, FamilyReportResponse, FamilySharingWire, FamilyVerifyResponse, FamilyViewWire,
+  FamilyDemoAccountWire, FamilyHelpResponse, FamilyReportRequest, FamilyReportResponse, FamilySharingWire, FamilyVerifyResponse, FamilyViewWire,
   AdminDashboardWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest,
   DuplicateCandidateWire, FlagDetailWire, HomeSummaryWire, LoginResponse, MessageWire, MotherWire, RecordContactRequest,
   RecordDeliveryRequest, RecordObservationRequest, ReferralDetailWire, ReferralWire, RegisterMotherRequest, SessionWire, TimelineEntryWire,
@@ -44,6 +44,7 @@ export interface WireApi {
   recordObservation(motherId: string, req: RecordObservationRequest): Promise<MotherWire>;
   recordDelivery(motherId: string, req: RecordDeliveryRequest): Promise<MotherWire>;
   timeline(motherId: string): Promise<TimelineEntryWire[]>;
+  familyDemoAccounts(): Promise<FamilyDemoAccountWire[]>;
   familyRequestCode(req: { phone: string }): Promise<{ ok: true; demoCode?: string }>;
   familyVerify(req: { phone: string; code: string }): Promise<FamilyVerifyResponse>;
   familyMe(): Promise<FamilyViewWire>;
@@ -124,6 +125,7 @@ export function adaptApi(w: WireApi): Api {
     recordObservation: async (m, r) => motherFromWire(await w.recordObservation(m, r)),
     recordDelivery: async (m, r) => motherFromWire(await w.recordDelivery(m, r)),
     timeline: (m) => w.timeline(m),
+    familyDemoAccounts: () => w.familyDemoAccounts(),
     familyRequestCode: (req) => w.familyRequestCode(req),
     familyVerify: (req) => w.familyVerify(req),
     familyMe: () => w.familyMe(),

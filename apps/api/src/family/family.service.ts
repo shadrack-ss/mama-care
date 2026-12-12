@@ -56,6 +56,22 @@ export class FamilyService {
 
   // ---------- sign-in ----------
 
+  /** Demo environments only: who can sign in. A real server (no FAMILY_DEMO_CODES) returns nothing. */
+  async demoAccounts(): Promise<{ phone: string; name: string; role: 'MOTHER' | 'KIN'; relation: string }[]> {
+    if (process.env.FAMILY_DEMO_CODES !== 'true') return [];
+    const mothers = await this.prisma.mother.findMany({
+      select: { name: true, phone: true, village: true, nextOfKin: { select: { name: true, phone: true, relationship: true } } },
+      orderBy: { name: 'asc' },
+      take: 200,
+    });
+    const out: { phone: string; name: string; role: 'MOTHER' | 'KIN'; relation: string }[] = [];
+    for (const m of mothers) {
+      if (m.phone) out.push({ phone: m.phone, name: m.name, role: 'MOTHER', relation: `Mother · ${m.village}` });
+      for (const k of m.nextOfKin) out.push({ phone: k.phone, name: k.name, role: 'KIN', relation: `${k.relationship} of ${m.name}` });
+    }
+    return out;
+  }
+
   /** Always `{ ok: true }`, known number or not. `demoCode` only where FAMILY_DEMO_CODES=true. */
   async requestCode(phone: string, now = new Date()): Promise<{ ok: true; demoCode?: string }> {
     const key = phoneKey(phone);

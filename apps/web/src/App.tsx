@@ -235,6 +235,7 @@ function App() {
   const [selectedReferralId, setSelectedReferralId] = useState<string>("");
   const [selectedFlagId, setSelectedFlagId] = useState<string>("");
   const [filter, setFilter] = useState<MotherFilter>("all");
+  const [searchSeed, setSearchSeed] = useState("");
   const [notifDone, setNotifDone] = useState(true);
   const [language, setLanguage] = useState("English");
   const [feedback, setFeedback] = useState<{ id: number; motherId: string; date: string; checks: string[]; moodScore: number; notes: string }[]>([]);
@@ -328,10 +329,10 @@ function App() {
             role={role === "CLINICAL" ? "Receiving clinician" : "Clinician"} offline={offline}
             onRegister={() => setScreen("register")} onOpenMother={openMother}
             onOpenReferral={() => { const r = referrals.find((x) => x.fromFacilityId === facilityId && isOpenRef(x)); if (r) { setSelectedReferralId(r.id); setScreen("tracker"); } }}
-            onFilter={(f) => { setFilter(f); setScreen("mothers"); }} />
+            onFilter={(f) => { setFilter(f); setSearchSeed(""); setScreen("mothers"); }} onSearch={(q) => { setFilter("all"); setSearchSeed(q); setScreen("mothers"); }} />
         )}
 
-        {screen === "mothers" && <MothersList key={filter} initial={filter} mothers={mothers} unsentMotherIds={new Set(pending.map((p) => p.motherId))} onOpen={openMother} onRegister={() => setScreen("register")} />}
+        {screen === "mothers" && <MothersList key={`${filter}|${searchSeed}`} initial={filter} initialQuery={searchSeed} mothers={mothers} unsentMotherIds={new Set(pending.map((p) => p.motherId))} onOpen={openMother} onRegister={() => setScreen("register")} />}
         {screen === "flag" && flagQ.data && (
           <FlagDetail flag={flagQ.data} offline={offline} onBack={() => setScreen("profile")}
             onAcknowledge={async () => { await sync.acknowledgeFlag(flagQ.data!.id); await qc.invalidateQueries(); }}

@@ -20,6 +20,12 @@ export class FamilyController {
   }
 
   @Public()
+  @Get('demo-accounts')
+  demoAccounts() {
+    return this.family.demoAccounts();
+  }
+
+  @Public()
   @Post('verify')
   @HttpCode(200)
   verify(@Body(new ContractBody('POST /family/verify')) body: { phone: string; code: string }) {

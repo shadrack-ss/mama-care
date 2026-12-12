@@ -266,6 +266,11 @@ export const familyRequestCodeRequest = z.object({ phone: z.string().min(7) });
  * environments that have no SMS gateway; a real server never includes it.
  */
 export const familyRequestCodeResponse = z.object({ ok: z.literal(true), demoCode: z.string().length(6).optional() });
+/**
+ * Demo environments only (FAMILY_DEMO_CODES=true): the mothers and next of kin who can sign in, so a
+ * reviewer can tap a person instead of guessing numbers. A real server answers with an empty list.
+ */
+export const familyDemoAccountWire = z.object({ phone: z.string(), name: z.string(), role: familyRoleWire, relation: z.string() });
 export const familyVerifyRequest = z.object({ phone: z.string().min(7), code: z.string().length(6) });
 export const familyVerifyResponse = z.object({ accessToken: z.string().min(1), role: familyRoleWire, viewerName: z.string() });
 
@@ -493,6 +498,7 @@ export const ROUTES = {
   'GET /admin/chains/:facilityId/:type': { response: chainWire },
   'PUT /admin/chains/:facilityId/:type': { request: chainWire, response: chainWire },
   'POST /family/request-code': { request: familyRequestCodeRequest, response: familyRequestCodeResponse },
+  'GET /family/demo-accounts': { response: z.array(familyDemoAccountWire) },
   'POST /family/verify': { request: familyVerifyRequest, response: familyVerifyResponse },
   'GET /family/me': { response: familyViewWire },
   'PUT /family/sharing': { request: familySharingWire, response: familyViewWire },
@@ -511,6 +517,7 @@ export type MessageWire = z.infer<typeof messageWire>;
 export type SessionWire = z.infer<typeof sessionWire>;
 export type FamilyViewWire = z.infer<typeof familyViewWire>;
 export type FamilySharingWire = z.infer<typeof familySharingWire>;
+export type FamilyDemoAccountWire = z.infer<typeof familyDemoAccountWire>;
 export type FamilyVerifyResponse = z.infer<typeof familyVerifyResponse>;
 export type FamilyReportRequest = z.infer<typeof familyReportRequest>;
 export type FamilyReportResponse = z.infer<typeof familyReportResponse>;
