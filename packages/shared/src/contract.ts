@@ -82,6 +82,9 @@ export const motherWire = z.object({
 export const referralWire = z.object({
   id,
   motherId: id,
+  /** Shown on the receiving desk list. Only authorised roles at the sending or receiving facility get these. */
+  motherName: z.string(),
+  motherAge: z.number().int(),
   fromFacilityId: id,
   toFacilityId: id,
   reason: z.string(),
@@ -99,6 +102,31 @@ export const referralWire = z.object({
   cycle: z.number().int().min(0),
   nextDueAt: iso.nullable(),
 });
+
+/**
+ * The clinical payload a receiving clinician opens on arrival (SRS REF-2, REF-10). The server
+ * assembles it from the mother's record when the referral is created, encrypts it at rest, and
+ * returns it only to roles at the sending or receiving facility. It never travels in SMS or push.
+ * Blood requirement pre-alert (REF-4) and the interventions and medications fields are to be
+ * added when the delivery record carries them.
+ */
+export const referralPayloadWire = z.object({
+  schemaVersion: z.number().int().positive(),
+  payloadType: z.string(),
+  mother: z.object({ code: z.string(), name: z.string(), ageYears: z.number().int() }),
+  /** Gestational age in weeks at creation, or null when the pregnancy has ended. */
+  gestationalWeeks: z.number().nullable(),
+  bloodGroup: z.string().nullable(),
+  latestBp: z.object({ systolic: z.number().int(), diastolic: z.number().int() }).nullable(),
+  latestHb: z.object({ value: z.number().nullable(), status: resultStatusWire }).nullable(),
+  flags: z.array(ruleFlagWire),
+  /** The referring clinician's free-text summary (the referral reason). */
+  summary: z.string(),
+  sentBy: z.string(),
+  sentAt: iso,
+});
+
+export const referralDetailWire = referralWire.extend({ payload: referralPayloadWire });
 
 export const messageWire = z.object({
   id: z.string(),
@@ -363,7 +391,7 @@ export const ROUTES = {
   'GET /mothers': { response: z.array(motherWire) },
   'GET /referrals': { response: z.array(referralWire) },
   'POST /referrals': { request: createReferralRequest, response: referralWire },
-  'GET /referrals/:id': { response: referralWire },
+  'GET /referrals/:id': { response: referralDetailWire },
   'POST /referrals/:id/acknowledge': { request: acknowledgeRequest, response: referralWire },
   'POST /referrals/:id/arrive': { response: referralWire },
   'POST /referrals/:id/close': { request: closeRequest, response: referralWire },
@@ -394,6 +422,8 @@ export const ROUTES = {
 export type RouteKey = keyof typeof ROUTES;
 export type MotherWire = z.infer<typeof motherWire>;
 export type ReferralWire = z.infer<typeof referralWire>;
+export type ReferralPayloadWire = z.infer<typeof referralPayloadWire>;
+export type ReferralDetailWire = z.infer<typeof referralDetailWire>;
 export type MessageWire = z.infer<typeof messageWire>;
 export type SessionWire = z.infer<typeof sessionWire>;
 export type LoginResponse = z.infer<typeof loginResponse>;

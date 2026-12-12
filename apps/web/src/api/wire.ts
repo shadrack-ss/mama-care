@@ -1,7 +1,7 @@
 import type {
   AdminDashboardWire, AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest, DeviceMeWire,
   DuplicateCandidateWire, FlagDetailWire, HomeSummaryWire, LoginResponse, MessageWire, MotherWire, RecordContactRequest,
-  RecordDeliveryRequest, RecordObservationRequest, ReferralWire, RegisterMotherRequest, SessionWire, TimelineEntryWire,
+  RecordDeliveryRequest, RecordObservationRequest, ReferralDetailWire, ReferralWire, RegisterMotherRequest, SessionWire, TimelineEntryWire,
 } from "@mama-care/shared";
 import type { Api, CreateReferralInput, MotherDto, ReferralDto } from "./types";
 
@@ -16,7 +16,7 @@ export interface WireApi {
   logout(): Promise<{ ok: true }>;
   listMothers(): Promise<MotherWire[]>;
   listReferrals(): Promise<ReferralWire[]>;
-  getReferral(id: string): Promise<ReferralWire>;
+  getReferral(id: string): Promise<ReferralDetailWire>;
   createReferral(req: {
     id: string; idemKey: string; motherId: string; fromFacilityId: string; toFacilityId: string;
     reason: string; urgency: ReferralWire["urgency"]; createdAt: string;
@@ -97,7 +97,7 @@ export function adaptApi(w: WireApi): Api {
     logout: async () => { await w.logout(); accessToken = null; },
     listMothers: async () => (await w.listMothers()).map(motherFromWire),
     listReferrals: async () => (await w.listReferrals()).map(referralFromWire),
-    getReferral: async (id) => referralFromWire(await w.getReferral(id)),
+    getReferral: async (id) => { const d = await w.getReferral(id); return { ...referralFromWire(d), payload: d.payload }; },
     createReferral: async (i: CreateReferralInput) =>
       referralFromWire(await w.createReferral({ ...i, createdAt: new Date(i.createdAt).toISOString() })),
     acknowledge: async (id) => referralFromWire(await w.acknowledge(id)),

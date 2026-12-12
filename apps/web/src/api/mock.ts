@@ -1,4 +1,4 @@
-import { evaluate, type LoginResponse } from "@mama-care/shared";
+import { evaluate, type LoginResponse, type ReferralPayloadWire } from "@mama-care/shared";
 import type { FlagDetailWire, TimelineEntryWire, AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, DuplicateCandidateWire, MessageWire, MotherWire, ReferralWire, SessionWire } from "@mama-care/shared";
 import { smsMessages } from "../data";
 import { seedNumber, uid } from "./ids";
@@ -35,6 +35,8 @@ const PHONES: Record<string, string> = { "+256700100001": "KAM-001", "+256700100
 interface StoredReferral {
   id: string; motherId: string; fromFacilityId: string; toFacilityId: string; reason: string;
   urgency: ReferralWire["urgency"]; referenceCode: string; dispatchedAt: number; idemKey: string;
+  /** Snapshot taken when the referral was created, so the list and payload never need the sender's mothers (facility scoping). */
+  motherName: string; motherAge: number; payload: ReferralPayloadWire;
   /** Chain in force when it was accepted: running referrals keep the version they started with. */
   offsets?: number[]; repeatSeconds?: number;
   stage: "OPEN" | "ACKNOWLEDGED" | "ARRIVED" | "CLOSED";
@@ -70,16 +72,31 @@ function toWireMother(m: (typeof seedMothers)[number]): MotherWire {
 
 function dueFor(n: number): MotherWire["dueStatus"] { return n === 13 ? "ON_TRACK" : n % 6 === 0 ? "OVERDUE" : n % 4 === 0 ? "DUE" : "ON_TRACK"; }
 
+/** Assemble the clinical payload from the record at creation time (SRS REF-2, REF-3: minimal typing). */
+function buildPayload(m: MotherWire, summary: string, sentBy: string, sentAt: number): ReferralPayloadWire {
+  const weeksToEdd = (Date.parse(`${m.edd}T00:00:00Z`) - sentAt) / (7 * 86_400_000);
+  return {
+    schemaVersion: 1, payloadType: "obstetric", mother: { code: m.code, name: m.name, ageYears: m.age },
+    gestationalWeeks: weeksToEdd > -2 && weeksToEdd < 42 ? Math.round((40 - weeksToEdd) * 10) / 10 : null,
+    bloodGroup: m.bloodGroup, latestBp: m.latestBp, latestHb: m.latestHb, flags: m.flags, summary, sentBy, sentAt: iso(sentAt),
+  };
+}
+
 function seed(): Db {
   const now = clock();
   const hours = (h: number) => now - h * 3600_000;
+  const mothers = seedMothers.map((m) => toWireMother(m));
+  const snap = (motherId: string, summary: string, sentBy: string, at: number) => {
+    const m = mothers.find((x) => x.id === motherId)!;
+    return { motherName: m.name, motherAge: m.age, payload: buildPayload(m, summary, sentBy, at) };
+  };
   return {
-    mothers: seedMothers.map((m) => toWireMother(m)),
+    mothers,
     referrals: [
-      { id: uid("r", 1), motherId: uid("m", 1), fromFacilityId: KAM, toFacilityId: NAK, reason: "Pre-eclampsia suspected", urgency: "URGENT", referenceCode: "K7M2QX", dispatchedAt: hours(5), idemKey: "seed-1", stage: "ACKNOWLEDGED", acknowledgedAt: hours(5) + 40_000, acknowledgedBy: "Dr. Okello" },
-      { id: uid("r", 2), motherId: uid("m", 4), fromFacilityId: KIS, toFacilityId: MBA, reason: "Prolonged labour", urgency: "URGENT", referenceCode: "H4PW9D", dispatchedAt: hours(8), idemKey: "seed-2", stage: "ACKNOWLEDGED", acknowledgedAt: hours(8) + 25_000, acknowledgedBy: "Mbarara desk" },
-      { id: uid("r", 3), motherId: uid("m", 6), fromFacilityId: KAM, toFacilityId: MUK, reason: "Previous caesarean section", urgency: "ROUTINE", referenceCode: "T3NB6R", dispatchedAt: hours(30), idemKey: "seed-3", stage: "ARRIVED", acknowledgedAt: hours(30) + 90_000, acknowledgedBy: "Mukono desk" },
-      { id: uid("r", 4), motherId: uid("m", 8), fromFacilityId: KIS, toFacilityId: MBA, reason: "Severe anaemia review", urgency: "ROUTINE", referenceCode: "C8VZ5E", dispatchedAt: hours(300), idemKey: "seed-4", stage: "CLOSED", acknowledgedAt: hours(300) + 60_000, acknowledgedBy: "Mbarara desk", closedReason: "Treated and discharged" },
+      { ...snap(uid("m", 1), "Pre-eclampsia suspected", "Prossy Namugga", hours(5)), id: uid("r", 1), motherId: uid("m", 1), fromFacilityId: KAM, toFacilityId: NAK, reason: "Pre-eclampsia suspected", urgency: "URGENT", referenceCode: "K7M2QX", dispatchedAt: hours(5), idemKey: "seed-1", stage: "ACKNOWLEDGED", acknowledgedAt: hours(5) + 40_000, acknowledgedBy: "Dr. Okello" },
+      { ...snap(uid("m", 4), "Prolonged labour", "Referring clinician", hours(8)), id: uid("r", 2), motherId: uid("m", 4), fromFacilityId: KIS, toFacilityId: MBA, reason: "Prolonged labour", urgency: "URGENT", referenceCode: "H4PW9D", dispatchedAt: hours(8), idemKey: "seed-2", stage: "ACKNOWLEDGED", acknowledgedAt: hours(8) + 25_000, acknowledgedBy: "Mbarara desk" },
+      { ...snap(uid("m", 6), "Previous caesarean section", "Prossy Namugga", hours(30)), id: uid("r", 3), motherId: uid("m", 6), fromFacilityId: KAM, toFacilityId: MUK, reason: "Previous caesarean section", urgency: "ROUTINE", referenceCode: "T3NB6R", dispatchedAt: hours(30), idemKey: "seed-3", stage: "ARRIVED", acknowledgedAt: hours(30) + 90_000, acknowledgedBy: "Mukono desk" },
+      { ...snap(uid("m", 8), "Severe anaemia review", "Referring clinician", hours(300)), id: uid("r", 4), motherId: uid("m", 8), fromFacilityId: KIS, toFacilityId: MBA, reason: "Severe anaemia review", urgency: "ROUTINE", referenceCode: "C8VZ5E", dispatchedAt: hours(300), idemKey: "seed-4", stage: "CLOSED", acknowledgedAt: hours(300) + 60_000, acknowledgedBy: "Mbarara desk", closedReason: "Treated and discharged" },
     ],
   };
 }
@@ -179,7 +196,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 
 function view(r: StoredReferral): ReferralWire {
   const base = {
-    id: r.id, motherId: r.motherId, fromFacilityId: r.fromFacilityId, toFacilityId: r.toFacilityId,
+    id: r.id, motherId: r.motherId, motherName: r.motherName, motherAge: r.motherAge, fromFacilityId: r.fromFacilityId, toFacilityId: r.toFacilityId,
     reason: r.reason, urgency: r.urgency, referenceCode: r.referenceCode, dispatchedAt: iso(r.dispatchedAt),
     acknowledgedAt: r.acknowledgedAt ? iso(r.acknowledgedAt) : undefined, acknowledgedBy: r.acknowledgedBy,
     closedReason: r.closedReason,
@@ -227,6 +244,8 @@ export const mockWireApi: WireApi = {
       id: input.id, idemKey: input.idemKey, motherId: input.motherId, fromFacilityId: input.fromFacilityId,
       toFacilityId: input.toFacilityId, reason: input.reason, urgency: input.urgency, referenceCode: code(),
       dispatchedAt: clock(), stage: "OPEN",
+      motherName: db.mothers.find((m) => m.id === input.motherId)?.name ?? "Mother", motherAge: db.mothers.find((m) => m.id === input.motherId)?.age ?? 0,
+      payload: buildPayload(db.mothers.find((m) => m.id === input.motherId)!, input.reason, currentUser, clock()),
     };
     const chain = chainOf(db, r.toFacilityId, r.urgency === "ROUTINE" ? "ROUTINE" : "URGENT");
     r.offsets = chain.levels.map((l) => l.offsetSeconds);
@@ -323,7 +342,7 @@ export const mockWireApi: WireApi = {
     await wait();
     const r = load().referrals.find((x) => x.id === id);
     if (!r) throw new Error("Referral not found");
-    return view(r);
+    return { ...view(r), payload: r.payload };
   },
 
   async homeSummary() {

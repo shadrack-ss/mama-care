@@ -17,6 +17,10 @@ For the backend owner. The contract (`packages/shared/src/contract.ts`) now matc
 | 9 | Error format | Contract is `{ error: { code, message, issues? } }`; add a **global exception filter** |
 | 10 | Chain levels had no recipients | Each level has `userIds`; the worker notifies those users |
 
+## New in v2.1: the referral payload
+
+The receiving clinician cannot see the sender's mothers through `GET /mothers` (facility scoping), so `GET /referrals/:id` now returns a `payload` (`referralPayloadWire`): mother name, code and age, gestational weeks, blood group, latest BP and Hb, open flags, the sender's summary, sent by and at. Assemble it from the record when the referral is created, encrypt it, and return it only to the sending and receiving facility. List rows carry only `motherName` and `motherAge`. Do the same on your `POST /referrals`: it takes `motherId` and `reason`, and the payload is built server-side.
+
 ## Struck because the backend is online-only
 
 - `/sync/push`, `/sync/pull`, `/sync/status` removed. The phone replays queued writes through the normal routes with idempotency keys.

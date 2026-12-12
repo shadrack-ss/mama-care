@@ -1,7 +1,7 @@
 import type {
   AdminDashboardWire, AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest, DeviceMeWire,
   DuplicateCandidateWire, FlagDetailWire, HomeSummaryWire, MessageWire, RecordContactRequest, RecordDeliveryRequest,
-  MotherWire, RecordObservationRequest, ReferralWire, RegisterMotherRequest, SessionWire, TimelineEntryWire,
+  MotherWire, RecordObservationRequest, ReferralDetailWire, ReferralWire, RegisterMotherRequest, SessionWire, TimelineEntryWire,
 } from "@mama-care/shared";
 
 /**
@@ -36,6 +36,9 @@ export type ReferralDto = Omit<ReferralWire, "dispatchedAt" | "acknowledgedAt" |
   notYetSent?: boolean;
 };
 
+/** A referral with its clinical payload: opened on arrival by the receiving clinician (REF-10). */
+export type ReferralDetailDto = ReferralDto & { payload: ReferralDetailWire["payload"] };
+
 export interface CreateReferralInput {
   id: string; idemKey: string; motherId: string; fromFacilityId: string; toFacilityId: string;
   reason: string; urgency: Urgency; createdAt: number;
@@ -47,7 +50,7 @@ export interface Api {
   logout(): Promise<void>;
   listMothers(): Promise<MotherDto[]>;
   listReferrals(): Promise<ReferralDto[]>;
-  getReferral(id: string): Promise<ReferralDto>;
+  getReferral(id: string): Promise<ReferralDetailDto>;
   createReferral(input: CreateReferralInput): Promise<ReferralDto>;
   /** No actor argument: the server takes the user from the session. */
   acknowledge(id: string): Promise<ReferralDto>;

@@ -67,7 +67,8 @@ State machine in `packages/shared/src/referral-state.ts`. The server is the only
 | Route | Notes | Priority |
 |---|---|---|
 | `POST /referrals` **(schema)** | `{ id, idemKey, motherId, fromFacilityId, toFacilityId, reason, urgency, createdAt }`. There is **no payload in the request**: the server finds the mother's active pregnancy episode and assembles the encrypted payload from the record. Creates the escalation steps in the same transaction | demo |
-| `GET /referrals` **(schema)**, `GET /referrals/:id` **(schema)** | `referralWire` with `state`, `level`, `cycle`, `nextDueAt`, `referenceCode`, `acknowledgedBy` | demo |
+| `GET /referrals` **(schema)** | List of `referralWire`: `state`, `level`, `cycle`, `nextDueAt`, `referenceCode`, `acknowledgedBy`, plus `motherName` and `motherAge` so the receiving desk can list it. **No clinical payload in the list.** Visible to roles at the sending or receiving facility only | demo |
+| `GET /referrals/:id` **(schema)** | `referralDetailWire` = the list row plus `payload` (`referralPayloadWire`): mother name, code and age, gestational weeks, blood group, latest BP and Hb (structured, with status), open flags, the referring clinician's summary, who sent it and when. The server assembles it from the record when the referral is created and stores it encrypted. Returned only to the sending and receiving facility. **A receiving clinician cannot read the sender's mothers through `GET /mothers`, so the payload is how they get the handover (REF-10).** Writes an audit entry | demo |
 | `POST /referrals/:id/acknowledge` **(schema)** | **Empty body**; the server takes the user from the token. First acknowledgement cancels pending steps; a repeat is a no-op. Also by SMS reply `ACK {code}` from a registered number | demo |
 | `POST /referrals/:id/arrive` **(schema)** | Only from ACKNOWLEDGED | demo |
 | `POST /referrals/:id/close` **(schema)** | `{ outcome: CLOSED / CLOSED_NOT_ARRIVED / CLOSED_UNACKNOWLEDGED, result?, note? }`. `outcome` picks the end state; `result` is required when `outcome` is `CLOSED`. The server records who and why | demo |
@@ -132,5 +133,6 @@ SMS and the family SMS code use the same provider interface (mock adapter for th
 
 ## Change log
 
+- v2.1: `GET /referrals` rows carry `motherName` and `motherAge`; `GET /referrals/:id` returns `referralDetailWire` with the clinical `payload` (`referralPayloadWire`). Blood requirement pre-alert (REF-4), interventions and medications are still to add.
 - v2: reshaped after the backend review. Login returns an access token. Acknowledge bodies are empty (the server knows who). ANC contacts send observations only and the server computes flags. Close takes `{ outcome, result?, note? }`. `motherWire` is database-shaped (structured observations, nullable columns, DB risk enum). Chain levels carry `userIds`. Added schemas for `GET /me`, logout, `GET /referrals/:id`, demo reset, the SSE event and the error body. Removed the sync routes, pagination, and offline notes; device approval downgraded to later; decisions O1 to O6 recorded; route paths now match the schemas.
 - v1.2 and earlier: see git history.

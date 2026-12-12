@@ -5,7 +5,7 @@ const u = (n: number) => `01900000-0000-7000-8000-${String(n).padStart(12, '0')}
 
 describe('wire contract', () => {
   const referral = {
-    id: u(1), motherId: u(2), fromFacilityId: u(3), toFacilityId: u(4), reason: 'Raised BP', urgency: 'URGENT',
+    id: u(1), motherId: u(2), motherName: 'Nakato Harriet', motherAge: 26, fromFacilityId: u(3), toFacilityId: u(4), reason: 'Raised BP', urgency: 'URGENT',
     state: 'ESCALATING', referenceCode: 'K7M2QX', dispatchedAt: '2026-12-12T09:14:02.000Z', level: 2, cycle: 1,
     nextDueAt: '2026-12-12T09:14:32.000Z',
   };

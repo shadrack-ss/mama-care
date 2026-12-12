@@ -243,7 +243,8 @@ function App() {
 
   const mothers: MotherDto[] = motherQ.data ?? cache.mothers ?? [];
   const serverRefs: ReferralDto[] = refQ.data ?? cache.referrals ?? [];
-  const pending: ReferralDto[] = (pendQ.data ?? []).filter((p) => !serverRefs.some((s) => s.id === p.id));
+  const pending: ReferralDto[] = (pendQ.data ?? []).filter((p) => !serverRefs.some((s) => s.id === p.id))
+    .map((p) => { const m = mothers.find((x) => x.id === p.motherId); return m ? { ...p, motherName: m.name, motherAge: m.age } : p; });
   const referrals = useMemo(() => [...pending, ...serverRefs], [pending, serverRefs]);
 
   const role = membership?.role ?? "NURSING";
@@ -334,7 +335,7 @@ function App() {
         )}
         {screen === "tracker" && (() => {
           const r = referrals.find((x) => x.id === selectedReferralId) ?? referrals[0];
-          return r ? <Tracker referral={r} mother={mothers.find((m) => m.id === r.motherId)} onBack={() => setScreen("referrals")} /> : <p className="muted">No referral selected.</p>;
+          return r ? <Tracker referral={r} onBack={() => setScreen("referrals")} /> : <p className="muted">No referral selected.</p>;
         })()}
         {screen === "referrals" && (
           <ReferralsScreen referrals={referrals} mothers={mothers} facilityId={facilityId} actor={session.user.name}

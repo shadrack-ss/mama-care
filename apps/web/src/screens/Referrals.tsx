@@ -1,5 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { facilities, type MotherDto, type ReferralDto } from "../api";
+import { api, facilities, type MotherDto, type ReferralDto } from "../api";
 import { LadderBadge } from "../components/Banners";
 import { FlagList } from "./Anc";
 import { Back, Button } from "../components/ui";
@@ -64,7 +65,7 @@ export function CreateReferral({ mother, fromFacilityId, offline, onBack, onSend
 const PIPELINE = ["DISPATCHED", "DELIVERED", "ACKNOWLEDGED", "ARRIVED", "CLOSED"] as const;
 const stepIndex = (r: ReferralDto) => (r.state === "ESCALATING" ? 1 : PIPELINE.indexOf(r.state as (typeof PIPELINE)[number]));
 
-export function Tracker({ referral, mother, onBack }: { referral: ReferralDto; mother?: MotherDto; onBack: () => void }) {
+export function Tracker({ referral, onBack }: { referral: ReferralDto; onBack: () => void }) {
   const now = useNow(1000);
   const active = referral.notYetSent ? -1 : stepIndex(referral);
   const names = ["Sent", "Delivered", "Acknowledged", "Arrived", "Closed"];
@@ -78,7 +79,7 @@ export function Tracker({ referral, mother, onBack }: { referral: ReferralDto; m
       <div className="card referral-summary">
         <div>
           <span className={`tag ${isUrgent(referral.urgency) ? "tag--high" : "tag--low"}`}>{urgencyLabel(referral.urgency)}</span>
-          <h2>{mother?.name ?? "Mother"}</h2><p>{facilityName(referral.toFacilityId)}</p>
+          <h2>{referral.motherName}</h2><p>{facilityName(referral.toFacilityId)}</p>
         </div>
         <dl>
           <div><dt>Reason</dt><dd>{referral.reason}</dd></div>
@@ -97,6 +98,24 @@ export function Tracker({ referral, mother, onBack }: { referral: ReferralDto; m
         ))}
       </div>
     </section>
+  );
+}
+
+/** Clinical summary from the referral payload (REF-10). It comes from the server, not from the sender's mothers list. */
+function PayloadSummary({ id }: { id: string }) {
+  const q = useQuery({ queryKey: ["referral", id], queryFn: () => api.getReferral(id), staleTime: 30_000 });
+  const p = q.data?.payload;
+  if (!p) return <div className="latest"><span>Loading handover…</span></div>;
+  const hb = !p.latestHb ? "Not recorded" : p.latestHb.status === "RECORDED" ? `${p.latestHb.value} g/dL` : p.latestHb.status === "PENDING" ? "Result pending" : "Not performed";
+  return (
+    <div className="latest">
+      <span>Gestation <b>{p.gestationalWeeks !== null ? `${p.gestationalWeeks} wk` : "n/a"}</b></span>
+      <span>Blood group <b>{p.bloodGroup ?? "Unknown"}</b></span>
+      <span>Latest BP <b>{p.latestBp ? `${p.latestBp.systolic}/${p.latestBp.diastolic}` : "n/a"}</b></span>
+      <span>Haemoglobin <b className={hb === "Not performed" || hb === "Not recorded" ? "not-performed" : ""}>{hb}</b></span>
+      {p.flags.length > 0 && <span>Flags <b>{p.flags.map((f) => f.message).join("; ")}</b></span>}
+      <span>Sent by <b>{p.sentBy}</b></span>
+    </div>
   );
 }
 
@@ -126,16 +145,15 @@ export function ReferralsScreen({ referrals, mothers, facilityId, actor, onActio
       <div className="referral-list">
         {shown.length === 0 && <div className="card empty">No referrals here.</div>}
         {shown.map((r) => {
-          const m = mothers.find((x) => x.id === r.motherId);
           const open = isOpen(r);
           const canAct = tab === "in";
           return (
             <article className={`card referral-card ${open && isUrgent(r.urgency) ? "urgent-card" : ""}`} key={r.id}>
               {open && <div className="urgent-heading">{urgencyLabel(r.urgency)} · awaiting acknowledgement</div>}
-              <div className="referral-top"><div><h2>{m?.name ?? "Mother"}</h2><p>{r.reason}</p></div><span className={`tag ${isUrgent(r.urgency) ? "tag--high" : "tag--low"}`}>{urgencyLabel(r.urgency)}</span></div>
+              <div className="referral-top"><div><h2>{r.motherName}{r.motherAge ? `, ${r.motherAge} y` : ""}</h2><p>{r.reason}</p></div><span className={`tag ${isUrgent(r.urgency) ? "tag--high" : "tag--low"}`}>{urgencyLabel(r.urgency)}</span></div>
               <LadderBadge referral={r} />
               <div className="meta"><span>From <b>{facilityName(r.fromFacilityId)}</b></span><span>Status <b>{stateLabel(r)}</b></span></div>
-              {m && <div className="latest"><span>Blood group <b>{m.bloodGroup}</b></span><span>Latest BP <b>{m.latestBp}</b></span><span>Haemoglobin <b className={m.latestHb === "Not performed" ? "not-performed" : ""}>{m.latestHb}</b></span></div>}
+              {tab === "in" && !r.notYetSent && <PayloadSummary id={r.id} />}
               {canAct && r.state === "ARRIVED" && (
                 <label>Outcome
                   <select value={outcome[r.id] ?? OUTCOMES[0]} onChange={(e) => setOutcome({ ...outcome, [r.id]: e.target.value })}>{OUTCOMES.map((o) => <option key={o}>{o}</option>)}</select>

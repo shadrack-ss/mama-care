@@ -72,7 +72,12 @@ describe("mock server matches the wire contract", () => {
     now += 16_000;
     const escalating = (await api.listReferrals()).find((r) => r.id === body.id)!;
     assertContract("GET /referrals", "response", [escalating]);
-    assertContract("GET /referrals/:id", "response", await api.getReferral(body.id));
+    const detail = await api.getReferral(body.id);
+    assertContract("GET /referrals/:id", "response", detail);
+    // The receiving clinician gets the handover from the payload, not from the sender's mothers list.
+    expect(detail.payload).toMatchObject({ payloadType: "obstetric", mother: { name: "Nakato Harriet" }, summary: body.reason, sentBy: "Dr. Okello" });
+    expect(detail.payload.latestHb).toEqual({ value: 11.9, status: "RECORDED" });
+    expect(detail.payload.gestationalWeeks).not.toBeNull();
     expect(escalating).toMatchObject({ state: "ESCALATING", level: 2 });
 
     assertContract("POST /referrals/:id/acknowledge", "request", {});
@@ -86,6 +91,15 @@ describe("mock server matches the wire contract", () => {
     const closed = await api.close(body.id, req);
     assertContract("POST /referrals/:id/close", "response", closed);
     expect(closed.state).toBe("CLOSED");
+  });
+
+  it("the referral list carries name and age but never the clinical payload", async () => {
+    await api.createReferral(body);
+    const list = await api.listReferrals();
+    assertContract("GET /referrals", "response", list);
+    const row = list.find((r) => r.id === body.id)!;
+    expect(row).toMatchObject({ motherName: "Nakato Harriet", motherAge: 26 });
+    expect(row).not.toHaveProperty("payload");
   });
 
   it("a client cannot name who is acknowledging: the request body is empty", () => {
