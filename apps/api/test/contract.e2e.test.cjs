@@ -552,3 +552,46 @@ test('contract: mother IDs, ANC tests and cross-facility lookup (v2.4)', async (
   const msgs = await prisma.notification.findMany();
   assert.ok(msgs.every((n) => !/hiv|syphilis|positive/i.test(n.body)));
 });
+
+test('duplicate scoring: word order, spelling, phone formats', () => {
+  const { scoreDuplicate, nameSimilarity, phoneKey } = require('../dist/mothers/duplicates');
+  assert.equal(nameSimilarity('Harriet Nakato', 'Nakato Harriet'), 1, 'word order does not matter');
+  assert.ok(nameSimilarity('Nakatto Harriet', 'Nakato Harriet') > 0.9, 'a small misspelling still matches');
+  assert.ok(nameSimilarity('Agnes Nakitto', 'Nakato Harriet') < 0.75, 'a different person does not');
+  assert.equal(phoneKey('0700 000 013'), phoneKey('+256 700 000 013'), 'local and international formats are one number');
+  const her = { name: 'Nakato Harriet', village: 'Bukoto', ageYears: 18, phone: '+256700000013' };
+  assert.equal(scoreDuplicate({ name: 'Harriet Nakato', village: 'bukoto', ageYears: 18, phone: '0700000013' }, her).band, 'STRONG');
+  assert.equal(scoreDuplicate({ name: 'Harriet Nakatto', village: 'Bukoto', ageYears: 19 }, her).band, 'POSSIBLE');
+  assert.equal(scoreDuplicate({ name: 'Grace Atim', village: 'Bukoto', ageYears: 18 }, her).band, null, 'same village and age alone is not a match');
+  assert.equal(scoreDuplicate({ name: 'Nakato Harriet', village: 'Gulu', ageYears: 40 }, her).band, null, 'same name, far older, elsewhere: someone else');
+});
+
+test('contract: duplicate check before registering (own facility only, never merges)', async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const prossy = await login('KAM-001');
+  const okello = await login('NAK-001');
+
+  // Harriet typed the other way round, with her number in local format: a strong match.
+  const req = { name: 'Harriet Nakato', village: 'Bukoto', estimatedAge: 18, phone: '0700 000 013' };
+  assertContract('POST /mothers/duplicate-check', 'request', req);
+  const r = await call('POST', '/mothers/duplicate-check', prossy.accessToken, req);
+  assert.equal(r.status, 200);
+  assertContract('POST /mothers/duplicate-check', 'response', r.body);
+  assert.equal(r.body[0].name, 'Nakato Harriet');
+  assert.equal(r.body[0].band, 'STRONG');
+  assert.match(r.body[0].motherCode, /^MC-/);
+  assert.equal(r.body[0].phoneEnds, '013');
+
+  // A new name gives no candidates.
+  const none = await call('POST', '/mothers/duplicate-check', prossy.accessToken, { name: 'Zawadi Testcase', village: 'Nowhere', estimatedAge: 30 });
+  assert.deepEqual(none.body, []);
+
+  // Rule 10: Nakasero staff cannot find a Kamwokya mother by name.
+  const other = await call('POST', '/mothers/duplicate-check', okello.accessToken, req);
+  assert.deepEqual(other.body, [], 'no name search across facilities');
+
+  // Audited with counts only: the typed name and phone never reach the log.
+  const audit = await prisma.auditEntry.findMany({ where: { action: 'mother.duplicate_check' } });
+  assert.ok(audit.length >= 3);
+  assert.ok(audit.every((a) => !JSON.stringify(a.detail).includes('Harriet') && !JSON.stringify(a.detail).includes('013')));
+});

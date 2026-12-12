@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { OBSERVATION_UNITS } from '@mama-care/shared';
 import type {
+  DuplicateCandidateWire,
   MotherSummaryWire,
   HomeSummaryWire,
   MessageWire,
@@ -17,6 +18,7 @@ import { AuditService } from '../audit/audit.service';
 import { CARE_ROLES, facilitiesWith, requireRole, type AuthUser } from '../auth/current-user';
 import { PrismaService } from '../prisma/prisma.service';
 import { ageYears, kampalaDate, latestResults, motherInclude, toMotherWire } from './mother-view';
+import { scoreDuplicate } from './duplicates';
 import { RiskService, type ObstetricHistory } from './risk.service';
 import { eddFromLmp, pncDates, remainingAncDates } from './schedule';
 import type { Tx } from './types';
@@ -56,7 +58,61 @@ export class MothersService {
     return rows.map((m) => toMotherWire(m, now));
   }
 
-  /** Loads a mother the user may see (care role at her facility), or throws 404/403. */
+  /**
+   * Possible existing records before registering (REG-12): name, phone, village and age compared with
+   * the mothers at the user's OWN facilities only (cross-facility is exact-ID lookup, rule 10).
+   * Returns candidates for the nurse to judge; never merges and never blocks registration.
+   * Audited with counts only: the typed name and phone are personal data and stay out of the log.
+   */
+  async duplicateCheck(
+    user: AuthUser,
+    req: { name: string; village: string; dateOfBirth?: string; estimatedAge?: number; phone?: string },
+  ): Promise<DuplicateCandidateWire[]> {
+    const facilities = facilitiesWith(user, CARE_ROLES);
+    if (!facilities.length) throw new ForbiddenException('Requires NURSING or CLINICAL at a facility');
+    const now = new Date();
+    const age = req.dateOfBirth ? ageYears({ dateOfBirth: new Date(req.dateOfBirth), estimatedAge: null }, now) : req.estimatedAge ?? null;
+    const rows = await this.prisma.mother.findMany({
+      where: { facilityId: { in: facilities }, duplicateOfId: null },
+      select: {
+        id: true, code: true, careId: true, name: true, village: true, phone: true, dateOfBirth: true, estimatedAge: true,
+        facilityId: true, serverReceivedAt: true,
+        episodes: { orderBy: { serverReceivedAt: 'desc' }, take: 1, select: { edd: true, contacts: { where: { completedAt: { not: null } }, orderBy: { completedAt: 'desc' }, take: 1, select: { completedAt: true, facilityId: true } } } },
+      },
+    });
+    const scored = rows
+      .map((m) => ({ m, s: scoreDuplicate({ name: req.name, village: req.village, ageYears: age, phone: req.phone }, { name: m.name, village: m.village, ageYears: ageYears(m, now), phone: m.phone }) }))
+      .filter((x) => x.s.band)
+      .sort((a, b) => b.s.score - a.s.score)
+      .slice(0, 5);
+    const facIds = [...new Set(scored.flatMap(({ m }) => [m.facilityId, m.episodes[0]?.contacts[0]?.facilityId].filter((x): x is string => !!x)))];
+    const names = new Map((await this.prisma.facility.findMany({ where: { id: { in: facIds } }, select: { id: true, name: true } })).map((f) => [f.id, f.name] as const));
+    await this.prisma.$transaction((tx) =>
+      this.audit.append(tx, {
+        actorId: user.id, facilityId: facilities[0], action: 'mother.duplicate_check', entity: 'mother',
+        detail: { candidates: scored.length, strong: scored.filter((x) => x.s.band === 'STRONG').length },
+      }),
+    );
+    const fmt = (d: Date) => d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Africa/Kampala' });
+    return scored.map(({ m, s }) => {
+      const ep = m.episodes[0];
+      const last = ep?.contacts[0];
+      return {
+        motherId: m.id,
+        motherCode: m.careId ?? m.code,
+        name: m.name,
+        score: s.score,
+        band: s.band!,
+        ageYears: ageYears(m, now),
+        village: m.village,
+        phoneEnds: m.phone ? m.phone.replace(/\D/g, '').slice(-3) : '---',
+        lastSeenFacility: names.get(last?.facilityId ?? m.facilityId) ?? '',
+        lastSeenAt: (last?.completedAt ?? m.serverReceivedAt).toISOString(),
+        edd: ep ? fmt(ep.edd) : '',
+      };
+    });
+  }
+
   /**
    * Find a mother registered at ANY facility by an exact Mama Care ID or national ID (v2.4), for a
    * mother who arrives without a referral. Any NURSING or CLINICAL user may look up; they get a
