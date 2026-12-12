@@ -48,7 +48,6 @@ export function SignIn({ onFamily }: { onFamily?: () => void }) {
 
   return (
     <section className="signin">
-      <div className="proto-banner">Prototype build · synthetic data only, no real patients</div>
       <img src="/logo-mark.svg" width={111} height={120} alt="Mama Care" className="signin-logo" />
       <h1 className="signin-title">Mama Care</h1>
       <p className="signin-sub">Sign in to your facility account</p>
@@ -65,7 +64,7 @@ export function SignIn({ onFamily }: { onFamily?: () => void }) {
       {onFamily && <button type="button" className="demo-toggle" onClick={onFamily}>Mother or family? Sign in with your phone</button>}
       {DEMO_LOGIN && (
         <div className="demo-accounts">
-          <strong>Tap to sign in · synthetic demo data</strong>
+          <strong>Tap to sign in</strong>
           {DEMO.map(([id, label]) => (
             <button key={id} type="button" className="demo-tap" disabled={!!demoBusy} onClick={() => void demoSignIn(id)}>
               <span><b>{id}</b><small>{label}</small></span><i>{demoBusy === id ? "Signing in…" : "Tap"}</i>
