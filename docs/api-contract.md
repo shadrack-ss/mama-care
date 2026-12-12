@@ -163,6 +163,7 @@ Always private, whatever she shares: diagnoses, test results, mood answers, addr
 
 ## Change log
 
+- v2.4 (web): demo-only `GET /family/demo-accounts` so reviewers can tap any demo mother or next of kin. Must stay off (`FAMILY_DEMO_CODES` unset) anywhere real data could exist: it lists names and phone numbers without sign-in.
 - v2.4: mother identifiers and more ANC tests. Every mother gets a **Mama Care ID** (`careId`, `MC-XXXX-XXXX`, unique across facilities); registration takes optional `nationalId` and `ancCardNo`. New `POST /mothers/lookup` finds a mother at any facility by exact ID and returns a summary without sensitive results. Observations add `HIV`, `SYPHILIS`, `URINE_PROTEIN` (qualitative) and `BLOOD_GLUCOSE`, `IPTP_DOSE`, `TETANUS_DOSE`, `FETAL_HEART_RATE`, `FUNDAL_HEIGHT_CM`. `motherWire` adds `careId`, `nationalId`, `ancCardNo`, `latestResults` (optional in the schema until the web mock fills them; the server always sends them). The referral payload adds `results` and `mother.careId`. HIV and syphilis are sensitive (CLAUDE.md rule 9).
 
 - v2.1: `GET /referrals` rows carry `motherName` and `motherAge`; `GET /referrals/:id` returns `referralDetailWire` with the clinical `payload` (`referralPayloadWire`). Blood requirement pre-alert (REF-4), interventions and medications are still to add.
