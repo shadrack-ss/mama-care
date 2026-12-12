@@ -167,7 +167,7 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ facilities: numb
         if (d.week >= 14 && !hbDone) {
           // Some mothers never had Hb done: MISSING_HB stays open (RISK-4).
           const missing = i % 6 === 4;
-          obs.push({ code: 'HB', value: missing ? null : 10.2 + ((i * 7) % 30) / 10, status: missing ? 'NOT_PERFORMED' : 'RECORDED' });
+          obs.push({ code: 'HB', value: missing ? null : Math.round((10.2 + ((i * 7) % 30) / 10) * 10) / 10, status: missing ? 'NOT_PERFORMED' : 'RECORDED' });
           hbDone = !missing;
         } else if (i === 0) {
           obs.push({ code: 'HB', value: null, status: 'PENDING' });
