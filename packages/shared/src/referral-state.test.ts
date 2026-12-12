@@ -20,6 +20,8 @@ describe('referral state machine', () => {
     expect(transition('ESCALATING', 'ESCALATING')).toBe('ESCALATING');
     expect(transition('ESCALATING', 'ACKNOWLEDGED')).toBe('ACKNOWLEDGED');
     expect(transition('ESCALATING', 'CLOSED_UNACKNOWLEDGED')).toBe('CLOSED_UNACKNOWLEDGED');
+    expect(transition('DISPATCHED', 'CLOSED_UNACKNOWLEDGED')).toBe('CLOSED_UNACKNOWLEDGED');
+    expect(transition('DELIVERED', 'CLOSED_UNACKNOWLEDGED')).toBe('CLOSED_UNACKNOWLEDGED');
   });
 
   it('treats a duplicate event as a no-op', () => {

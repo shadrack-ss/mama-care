@@ -433,6 +433,8 @@ model Referral {
   closedAt       DateTime?     @map("closed_at")
   closedBy       String?       @map("closed_by") @db.Uuid
   closureReason  String?       @map("closure_reason")
+  /// Date she should report by (routine referrals); past it without arrival she "did not arrive".
+  reportBy       DateTime?     @map("report_by") @db.Date
 
   serverReceivedAt DateTime @default(now()) @map("server_received_at")
   syncSeq          BigInt   @default(autoincrement()) @map("sync_seq")

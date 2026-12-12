@@ -900,3 +900,9 @@ button.rd-list__item:hover { background: #fafcfe; }
   .rd-actions-bar { position: sticky; bottom: 0; padding: 10px 0; background: var(--rd-bg); }
   .rd-actions-bar .rd-btn--lg { flex: 1; }
 }
+
+/* ---------- report-by date ---------- */
+.rd-reportby { display: grid; grid-template-columns: 220px 1fr; gap: 16px; align-items: end; border-top: 1px solid var(--rd-border); }
+.rd-reportby .rd-hint { margin: 0 0 10px; }
+.rd .rd-text-red { color: var(--rd-red); font-weight: 600; }
+@media (max-width: 640px) { .rd-reportby { grid-template-columns: 1fr; } }

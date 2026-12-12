@@ -180,7 +180,7 @@ export function NurseWorkspace({ session, membership, mothers, referrals, pendin
           {page.name === "refer" && mother && (
             <ReferForm key={mother.id} mother={mother} fromFacilityId={facilityId} offline={offline} onCancel={() => openMother(mother.id)}
               onSend={async (form) => {
-                const id = await sync.createReferral({ motherId: mother.id, fromFacilityId: facilityId, toFacilityId: form.toFacilityId, reason: form.reason, urgency: form.urgency });
+                const id = await sync.createReferral({ motherId: mother.id, fromFacilityId: facilityId, toFacilityId: form.toFacilityId, reason: form.reason, urgency: form.urgency, reportBy: form.reportBy });
                 go({ name: "tracker", referralId: id });
               }} />
           )}
@@ -208,7 +208,13 @@ export function NurseWorkspace({ session, membership, mothers, referrals, pendin
           {page.name === "tracker" && (() => {
             const r = referrals.find((x) => x.id === page.referralId);
             return (
-              r ? <ReferralStatus referral={r} offline={offline} onRetry={() => void sync.syncNow()} onBack={() => go({ name: "referrals" })} onOpenMother={() => openMother(r.motherId)} />
+              r ? <ReferralStatus referral={r} offline={offline} onRetry={() => void sync.syncNow()} fromHere={r.fromFacilityId === facilityId} facilityName={membership.facilityName}
+                onCameBack={async () => {
+                  // Nobody answered yet: close as unacknowledged. Answered: close as did not arrive. Either way the record stays.
+                  const acked = r.state === "ACKNOWLEDGED";
+                  await sync.close(r.id, { outcome: acked ? "CLOSED_NOT_ARRIVED" : "CLOSED_UNACKNOWLEDGED", result: `Returned to ${membership.facilityName}` });
+                  await qc.invalidateQueries();
+                }} onBack={() => go({ name: "referrals" })} onOpenMother={() => openMother(r.motherId)} />
                 : <Legacy onBack={() => go({ name: "referrals" })} backLabel="Referrals"><p className="rd-muted">Referral not found.</p></Legacy>
             );
           })()}

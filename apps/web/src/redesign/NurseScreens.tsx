@@ -3,7 +3,7 @@ import { useState } from "react";
 import { uuidv7 } from "uuidv7";
 import { facilities, type FlagDetailWire, type MotherDto, type RecordDeliveryRequest, type ReferralDto } from "../api";
 import { notificationsSupported } from "../components/Alerts";
-import { isOpen, stateLabel, urgencyLabel, useNow } from "../lib/labels";
+import { dayLabel, didNotArrive, isOpen, stateLabel, urgencyLabel, useNow } from "../lib/labels";
 import { META, db } from "../lib/storage/db";
 import { storageEstimate } from "../lib/storage/persist";
 import { useApp } from "../state/app";
@@ -143,11 +143,13 @@ export function ReferralsList({ referrals, facilityId, onOpen, onArrive, onClose
   const waiting = sent.filter((r) => isOpen(r)).length;
   const unsent = sent.filter((r) => r.notYetSent).length;
   const answered = sent.filter((r) => !!r.acknowledgedAt).length;
+  const missed = sent.filter(didNotArrive).length;
 
   const chip = (r: ReferralDto) => {
     if (r.notYetSent) return <span className={`rd-chip ${r.sendError ? "rd-chip--red" : "rd-chip--amber"}`}>{r.sendError ? "Not accepted" : "Not yet sent"}</span>;
+    if (didNotArrive(r)) return <span className="rd-chip rd-chip--red">Did not arrive · due {dayLabel(r.reportBy!)}</span>;
     if (isOpen(r)) return <span className="rd-chip rd-chip--red"><i className="rd-dot" />Level {r.level ?? 1} · next {mmss((r.nextDueAt ?? now) - now)}</span>;
-    if (r.state === "ACKNOWLEDGED") return <span className="rd-chip rd-chip--green">Acknowledged</span>;
+    if (r.state === "ACKNOWLEDGED") return <span className="rd-chip rd-chip--green">Acknowledged{r.reportBy ? ` · by ${dayLabel(r.reportBy)}` : ""}</span>;
     if (r.state === "ARRIVED") return <span className="rd-chip rd-chip--green">Arrived</span>;
     return <span className="rd-chip rd-chip--grey">{stateLabel(r)}</span>;
   };
@@ -155,7 +157,7 @@ export function ReferralsList({ referrals, facilityId, onOpen, onArrive, onClose
   return (
     <div className="rd-page">
       <div className="rd-stats rd-stats--3">
-        <div className={`rd-stat ${waiting ? "rd-stat--red" : ""}`}><span className="rd-stat__label"><span className="rd-stat__icon"><Icon name="alert" size={16} /></span>Waiting for an answer</span><span className="rd-stat__value">{waiting}</span><span className="rd-stat__hint">Escalating now</span></div>
+        <div className={`rd-stat ${waiting ? "rd-stat--red" : ""}`}><span className="rd-stat__label"><span className="rd-stat__icon"><Icon name="alert" size={16} /></span>Waiting for an answer</span><span className="rd-stat__value">{waiting}</span><span className="rd-stat__hint">{missed ? `Escalating now · ${missed} did not arrive` : "Escalating now"}</span></div>
         <div className={`rd-stat ${unsent ? "rd-stat--amber" : ""}`}><span className="rd-stat__label"><span className="rd-stat__icon"><Icon name="sync" size={16} /></span>Not yet sent</span><span className="rd-stat__value">{unsent}</span><span className="rd-stat__hint">Saved on this phone</span></div>
         <div className="rd-stat"><span className="rd-stat__label"><span className="rd-stat__icon"><Icon name="check" size={16} /></span>Answered</span><span className="rd-stat__value">{answered}</span><span className="rd-stat__hint">Acknowledged by the hospital</span></div>
       </div>
@@ -174,7 +176,7 @@ export function ReferralsList({ referrals, facilityId, onOpen, onArrive, onClose
             <thead><tr><th>Mother</th><th>Reason</th><th>{tab === "sent" ? "To" : "From"}</th><th>Sent</th><th>Status</th><th className="rd-right">Action</th></tr></thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.id} onClick={() => onOpen(r.id)} className={isOpen(r) ? "rd-row--hot" : ""}>
+                <tr key={r.id} onClick={() => onOpen(r.id)} className={isOpen(r) || didNotArrive(r) ? "rd-row--hot" : ""}>
                   <td><div className="rd-person"><strong>{r.motherName}</strong><small>{urgencyLabel(r.urgency)}{r.notYetSent ? "" : ` · ${r.referenceCode}`}</small></div></td>
                   <td className="rd-clip">{r.reason}</td>
                   <td>{facilityName(tab === "sent" ? r.toFacilityId : r.fromFacilityId)}</td>

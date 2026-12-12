@@ -159,6 +159,8 @@ export const referralWire = z.object({
   acknowledgedAt: iso.optional(),
   acknowledgedBy: z.string().optional(),
   closedReason: z.string().optional(),
+  /** YYYY-MM-DD she should report by (routine referrals). Past it without arrival, the sender sees "Did not arrive". */
+  reportBy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   /** Escalation position computed from server time; null once acknowledged or closed. */
   level: z.number().int().min(1).nullable(),
   cycle: z.number().int().min(0),
@@ -523,6 +525,8 @@ export const createReferralRequest = z.object({
   toFacilityId: id,
   reason: z.string().min(1),
   urgency: urgencyWire,
+  /** Optional YYYY-MM-DD she should report by; mostly for routine referrals. */
+  reportBy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   createdAt: iso,
 });
 

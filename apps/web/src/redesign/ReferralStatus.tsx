@@ -1,5 +1,6 @@
 import { facilities, type ReferralDto } from "../api";
-import { formatDuration, isOpen, urgencyLabel, useNow } from "../lib/labels";
+import { dayLabel, didNotArrive, formatDuration, isOpen, urgencyLabel, useNow } from "../lib/labels";
+import { useState } from "react";
 import { Icon } from "./Icon";
 
 const LEVELS = 4;
@@ -15,9 +16,12 @@ interface Step { title: string; sub?: string; tone: Tone }
  * (from server timestamps; the server runs the escalation even if this phone goes offline), and the
  * journey from saved to outcome.
  */
-export function ReferralStatus({ referral: r, offline, onRetry, onBack, onOpenMother }: {
+export function ReferralStatus({ referral: r, offline, onRetry, onBack, onOpenMother, fromHere, facilityName: here, onCameBack }: {
   referral: ReferralDto; offline: boolean; onRetry: () => void; onBack: () => void; onOpenMother: () => void;
+  /** This nurse's facility sent it, so she may record that the mother came back instead. */
+  fromHere?: boolean; facilityName?: string; onCameBack?: () => Promise<void>;
 }) {
+  const [closing, setClosing] = useState(false);
   const now = useNow(500);
   const to = facilityName(r.toFacilityId);
   const open = isOpen(r);
@@ -27,6 +31,14 @@ export function ReferralStatus({ referral: r, offline, onRetry, onBack, onOpenMo
   const arrived = r.state === "ARRIVED" || r.state === "CLOSED";
   const closed = r.state.startsWith("CLOSED");
   const ackAfter = r.acknowledgedAt ? formatDuration(r.acknowledgedAt - r.dispatchedAt) : null;
+  const missed = didNotArrive(r);
+  const canCameBack = !!fromHere && !!onCameBack && !r.notYetSent && (open || r.state === "ACKNOWLEDGED");
+  const first = r.motherName.split(" ")[0];
+  async function cameBack() {
+    if (!window.confirm(`Record that ${first} came back to ${here ?? "your facility"} instead?\n\nThis closes the referral, and ${to} stops expecting her. It stays in her history. If she still needs the hospital, send a new referral.`)) return;
+    setClosing(true);
+    try { await onCameBack!(); } finally { setClosing(false); }
+  }
 
   // ---- hero: the one thing the nurse needs to know now ----
   let hero: { tone: "amber" | "red" | "green" | "blue"; icon: "alert" | "check" | "clock" | "sync"; title: string; text: string; big?: string; bigLabel?: string };
@@ -40,6 +52,8 @@ export function ReferralStatus({ referral: r, offline, onRetry, onBack, onOpenMo
       text: `Level ${Math.min(level, LEVELS)} of ${LEVELS} alerted${r.cycle > 1 ? ` (repeat round ${r.cycle})` : ""}. ${level < LEVELS ? `Next level in ${mmss(toNext)}.` : `The whole chain is alerted again in ${mmss(toNext)}.`}`,
       big: mmss(now - r.dispatchedAt), bigLabel: "unanswered",
     };
+  } else if (missed) {
+    hero = { tone: "red", icon: "alert", title: `Did not arrive by ${dayLabel(r.reportBy!)}`, text: `${to} has not recorded her arrival. Phone ${first} or her next of kin, then the hospital. If she came back here, record it below.` };
   } else if (closed) {
     hero = { tone: "blue", icon: "check", title: "Referral closed", text: r.closedReason ? `Outcome: ${r.closedReason}` : "The receiving facility has closed this referral." };
   } else if (arrived) {
@@ -127,6 +141,7 @@ export function ReferralStatus({ referral: r, offline, onRetry, onBack, onOpenMo
             </div>
           )}
           <div className="rd-refcard__reason"><small>Reason</small><p>{r.reason}</p></div>
+          {r.reportBy && <div className="rd-refcard__reason"><small>Report by</small><p className={missed ? "rd-text-red" : ""}>{dayLabel(r.reportBy)}{missed ? " · did not arrive" : ""}</p></div>}
 
           {r.notYetSent ? (
             <button type="button" className="rd-btn rd-btn--primary rd-block" disabled={offline} onClick={onRetry}><Icon name="sync" />{offline ? "Waiting for network" : "Try sending now"}</button>
@@ -137,6 +152,11 @@ export function ReferralStatus({ referral: r, offline, onRetry, onBack, onOpenMo
             </button>
           )}
           <button type="button" className="rd-btn rd-btn--outline rd-block" onClick={onOpenMother}>Open {r.motherName.split(" ")[0]}'s profile</button>
+          {canCameBack && (
+            <button type="button" className="rd-btn rd-btn--ghost rd-block" disabled={closing || offline} onClick={() => void cameBack()}>
+              <Icon name="back" />{closing ? "Saving…" : `${first} came back to us`}
+            </button>
+          )}
           {(open || r.notYetSent) && (
             <p className="rd-refcard__note"><Icon name="shield" size={13} />{r.notYetSent ? "If it is urgent, phone the facility now. Don't wait for the network." : "Timers run on the server, so this keeps escalating even if this phone goes offline."}</p>
           )}

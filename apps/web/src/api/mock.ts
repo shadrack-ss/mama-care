@@ -34,7 +34,7 @@ const PHONES: Record<string, string> = { "+256700100001": "KAM-001", "+256700100
 
 interface StoredReferral {
   id: string; motherId: string; fromFacilityId: string; toFacilityId: string; reason: string;
-  urgency: ReferralWire["urgency"]; referenceCode: string; dispatchedAt: number; idemKey: string;
+  urgency: ReferralWire["urgency"]; referenceCode: string; dispatchedAt: number; idemKey: string; reportBy?: string;
   /** Snapshot taken when the referral was created, so the list and payload never need the sender's mothers (facility scoping). */
   motherName: string; motherAge: number; payload: ReferralPayloadWire;
   /** Chain in force when it was accepted: running referrals keep the version they started with. */
@@ -198,6 +198,7 @@ function view(r: StoredReferral): ReferralWire {
     reason: r.reason, urgency: r.urgency, referenceCode: r.referenceCode, dispatchedAt: iso(r.dispatchedAt),
     acknowledgedAt: r.acknowledgedAt ? iso(r.acknowledgedAt) : undefined, acknowledgedBy: r.acknowledgedBy,
     closedReason: r.closedReason,
+    ...(r.reportBy ? { reportBy: r.reportBy } : {}),
   };
   if (r.stage !== "OPEN") {
     const state = r.stage === "ACKNOWLEDGED" ? "ACKNOWLEDGED" : r.stage === "ARRIVED" ? "ARRIVED" : r.closedState ?? "CLOSED";
@@ -294,7 +295,7 @@ export const mockWireApi: WireApi = {
     // T0 is when the server accepts it, not when the clinician created it (SDD 7.1).
     const r: StoredReferral = {
       id: input.id, idemKey: input.idemKey, motherId: input.motherId, fromFacilityId: input.fromFacilityId,
-      toFacilityId: input.toFacilityId, reason: input.reason, urgency: input.urgency, referenceCode: code(),
+      toFacilityId: input.toFacilityId, reason: input.reason, urgency: input.urgency, reportBy: input.reportBy, referenceCode: code(),
       dispatchedAt: clock(), stage: "OPEN",
       motherName: db.mothers.find((m) => m.id === input.motherId)?.name ?? "Mother", motherAge: db.mothers.find((m) => m.id === input.motherId)?.age ?? 0,
       payload: buildPayload(motherView(db, db.mothers.find((m) => m.id === input.motherId)!), input.reason, currentUser, clock()),
