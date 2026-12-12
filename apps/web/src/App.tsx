@@ -329,7 +329,7 @@ function App() {
       <div className="shell-body">
       <NotYetSentBanner pending={pending} />
       {screen !== "referrals" && screen !== "referralDetail" && <AlertBar alerts={alerts} onOpen={() => setScreen("referrals")} />}
-      <AppBar {...barMeta} offline={offline} unsent={pending.length} onBack={barMeta.back ? () => setScreen(barMeta.back!) : undefined} />
+      <AppBar {...barMeta} offline={offline} unsent={pending.length} onSignOut={signOut} onBack={barMeta.back ? () => setScreen(barMeta.back!) : undefined} />
 
       <main className={`main main--${screen}`}>
         {screen === "home" && (

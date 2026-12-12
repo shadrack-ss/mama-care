@@ -11,4 +11,5 @@ import { adaptApi } from "./wire";
 const API_URL = import.meta.env.VITE_API_URL as string | undefined;
 export const api: Api = adaptApi(API_URL ? httpWireApi(API_URL) : mockWireApi);
 export * from "./types";
+export { accessToken, ApiError } from "./httpApi";
 export { facilities } from "./seed";
