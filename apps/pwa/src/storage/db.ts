@@ -1,0 +1,61 @@
+import Dexie, { type Table } from 'dexie';
+import type { WrappedKey } from './crypto';
+
+/** Encrypted record envelope: only id/scope/sync fields stay in the clear so we can index. */
+export interface StoredRecord {
+  id: string;
+  entity: string;
+  facilityId: string;
+  iv: string;
+  ct: string;
+  syncState: 'SAVED_LOCAL' | 'SENDING' | 'ACCEPTED' | 'NEEDS_ATTENTION';
+  updatedAt: number;
+}
+
+export interface OutboxRow {
+  seq?: number;
+  idemKey: string;
+  entity: string;
+  entityId: string;
+  op: 'create' | 'update' | 'event';
+  /** Encrypted like any other record. */
+  iv: string;
+  ct: string;
+  clientTime: string;
+  priority: 0 | 1;
+  attempts: number;
+}
+
+export interface MetaRow {
+  key: string;
+  value: unknown;
+}
+
+class MamaCareDb extends Dexie {
+  records!: Table<StoredRecord, string>;
+  outbox!: Table<OutboxRow, number>;
+  meta!: Table<MetaRow, string>;
+
+  constructor() {
+    super('mama-care');
+    this.version(1).stores({
+      records: 'id, entity, facilityId, syncState, updatedAt',
+      // priority lane: referrals, acknowledgements and closures sort first (SDD 5.1)
+      outbox: '++seq, idemKey, priority, entity, entityId',
+      meta: 'key',
+    });
+  }
+}
+
+export const db = new MamaCareDb();
+
+export const META = {
+  wrappedKey: 'wrappedKey',
+  deviceId: 'deviceId',
+  syncCursor: 'syncCursor',
+  persistentStorage: 'persistentStorage',
+} as const;
+
+export async function getWrappedKey(): Promise<WrappedKey | undefined> {
+  return (await db.meta.get(META.wrappedKey))?.value as WrappedKey | undefined;
+}

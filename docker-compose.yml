@@ -1,0 +1,35 @@
+# Prototype topology (SDD 9.1): nginx in front, NestJS API, separate worker, PostgreSQL.
+# Staging uses synthetic data only; real records wait for the legal review (SRS D7).
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: mamacare
+      POSTGRES_PASSWORD: mamacare
+      POSTGRES_DB: mamacare
+    ports: ["5434:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mamacare"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    env_file: apps/api/.env.example
+    environment:
+      DATABASE_URL: postgresql://mamacare:mamacare@postgres:5432/mamacare?schema=public
+    depends_on: { postgres: { condition: service_healthy } }
+    profiles: [full]
+
+  worker:
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    command: ["node", "apps/api/dist/worker.js"]
+    env_file: apps/api/.env.example
+    environment:
+      DATABASE_URL: postgresql://mamacare:mamacare@postgres:5432/mamacare?schema=public
+    depends_on: { postgres: { condition: service_healthy } }
+    profiles: [full]
+
+volumes:
+  pgdata:

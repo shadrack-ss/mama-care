@@ -1,0 +1,73 @@
+/**
+ * Local-store encryption (SDD 8.2): a random data key encrypts each record with AES-GCM;
+ * the data key is itself wrapped by a key derived from the user's passphrase.
+ * The data key lives in memory only while the app is unlocked.
+ *
+ * TODO: swap PBKDF2 for Argon2id (WASM) with PBKDF2 as fallback, then measure unlock
+ * time on a low-end handset (SDD 9.6). PBKDF2 here is the stated fallback, not the end state.
+ */
+const PBKDF2_ITERATIONS = 600_000;
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
+const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)) as Uint8Array<ArrayBuffer>;
+
+export const MIN_PASSPHRASE_LENGTH = 8;
+
+export interface WrappedKey {
+  salt: string;
+  iv: string;
+  wrapped: string;
+  iterations: number;
+}
+
+async function deriveKek(passphrase: string, salt: Uint8Array<ArrayBuffer>, iterations: number): Promise<CryptoKey> {
+  const base = await crypto.subtle.importKey('raw', enc.encode(passphrase) as Uint8Array<ArrayBuffer>, 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
+    base,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['wrapKey', 'unwrapKey'],
+  );
+}
+
+/** Create a fresh data key and wrap it under the passphrase. */
+export async function createWrappedKey(passphrase: string): Promise<{ dataKey: CryptoKey; wrapped: WrappedKey }> {
+  if (passphrase.length < MIN_PASSPHRASE_LENGTH) throw new Error('Passphrase too short');
+  const dataKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const kek = await deriveKek(passphrase, salt, PBKDF2_ITERATIONS);
+  const wrapped = new Uint8Array(await crypto.subtle.wrapKey('raw', dataKey, kek, { name: 'AES-GCM', iv }));
+  return {
+    dataKey,
+    wrapped: { salt: b64(salt), iv: b64(iv), wrapped: b64(wrapped), iterations: PBKDF2_ITERATIONS },
+  };
+}
+
+/** Unwrap the data key; throws on a wrong passphrase (GCM tag mismatch). */
+export async function unlock(passphrase: string, w: WrappedKey): Promise<CryptoKey> {
+  const kek = await deriveKek(passphrase, unb64(w.salt), w.iterations);
+  return crypto.subtle.unwrapKey(
+    'raw',
+    unb64(w.wrapped),
+    kek,
+    { name: 'AES-GCM', iv: unb64(w.iv) },
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt'],
+  );
+}
+
+export async function encryptRecord(key: CryptoKey, value: unknown): Promise<{ iv: string; ct: string }> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify(value))));
+  return { iv: b64(iv), ct: b64(ct) };
+}
+
+export async function decryptRecord<T>(key: CryptoKey, rec: { iv: string; ct: string }): Promise<T> {
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(rec.iv) }, key, unb64(rec.ct));
+  return JSON.parse(dec.decode(pt)) as T;
+}
