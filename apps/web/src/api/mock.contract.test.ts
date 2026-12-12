@@ -198,21 +198,12 @@ describe("registration and admin routes match the wire contract", () => {
     expect(() => assertContract("POST /mothers", "request", { ...reg, nextOfKin: [reg.nextOfKin[0]] })).toThrow();
   });
 
-  it("admin dashboard, users, devices, chain and audit", async () => {
+  it("admin dashboard, users, chain and audit", async () => {
     await api.createReferral(body);
     const dash = await api.adminDashboard();
     assertContract("GET /admin/dashboard", "response", dash);
     expect(dash.escalatingNow.some((e) => e.referralId === body.id)).toBe(true);
     assertContract("GET /admin/users", "response", await api.adminUsers());
-
-    const devices = await api.adminDevices();
-    assertContract("GET /admin/devices", "response", devices);
-    const pending = devices.find((d) => d.status === "PENDING")!;
-    const approved = await api.deviceAction(pending.id, "approve");
-    assertContract("POST /admin/devices/:id/approve", "response", approved);
-    const revoked = await api.deviceAction(approved.id, "revoke");
-    assertContract("POST /admin/devices/:id/revoke", "response", revoked);
-    expect(revoked.wipedAt).toBeDefined();
 
     const chain = await api.getChain(uid("f", 2), "URGENT");
     assertContract("GET /admin/chains/:facilityId/:type", "response", chain);
@@ -221,7 +212,7 @@ describe("registration and admin routes match the wire contract", () => {
 
     const audit = await api.adminAudit();
     assertContract("GET /admin/audit", "response", audit);
-    expect(audit.map((a) => a.action)).toEqual(expect.arrayContaining(["Created referral", "Revoked device"]));
+    expect(audit.map((a) => a.action)).toEqual(expect.arrayContaining(["Created referral", "Signed in"]));
   });
 
   it("every escalation level names who is notified, so the worker knows", async () => {
@@ -275,14 +266,6 @@ describe("home, flags, delivery, timeline and device routes match the wire contr
     const tl = await api.timeline(body.motherId);
     assertContract("GET /mothers/:id/timeline", "response", tl);
     expect(tl.map((t) => t.kind)).toContain("DELIVERY");
-  });
-
-  it("a phone awaiting approval is pending until an administrator approves it", async () => {
-    const r = await api.login({ identifier: "NEW-001", passphrase: "mamacare-demo" });
-    expect(r.session.device?.status).toBe("PENDING");
-    assertContract("GET /devices/me", "response", await api.deviceMe());
-    await api.deviceAction("d-32", "approve");
-    expect((await api.deviceMe()).status).toBe("APPROVED");
   });
 });
 

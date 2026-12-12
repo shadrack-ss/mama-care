@@ -33,10 +33,9 @@ A user may hold different roles at different facilities.
 | `POST /auth/login` **(schema)** | Request `{ identifier, passphrase, deviceId? }` (staff ID or phone). Response `{ accessToken, session }` where `session = { user, memberships: [{ facilityId, facilityName, role }], device?: { code, label, status, requestedAt } }` | demo |
 | `GET /me` **(schema)** | The same `session`. The UI takes role and facility only from here | demo |
 | `POST /auth/logout` **(schema)** | `{ ok: true }` | demo |
-| `GET /devices/me` **(schema)** | `{ code, label, status: PENDING / APPROVED / REVOKED, requestedAt }` for the "Check status" button | later |
 | `POST /push/subscribe`, `DELETE /push/subscribe` | Web Push subscription (VAPID) | later |
 
-Device approval is a security feature for offline phones and is **later**: login may ignore `device` entirely at first (the field is optional in `sessionWire`). When built, a `PENDING` device may sign in but every data route returns `403`.
+There is **no device approval**: the administrator already controls who can access which facility through users and roles, so a separate phone-approval step only added delay. `sessionWire` has no `device` field.
 
 ## 2. Mothers and registration (screens B1 to B4, E2, E3, E8)
 
@@ -117,7 +116,6 @@ SMS and the family SMS code use the same provider interface (mock adapter for th
 |---|---|---|
 | `GET /admin/dashboard` **(schema)** | Counts, `escalatingNow`, `facilityActivity`, `needsAttention`. **`unsentOfflineItems` is always `{ items: 0, devices: 0 }`**: the server cannot know about phone outboxes. No `range` or district parameter: the district is derived from the facility list (decision O6) | demo |
 | `GET /admin/users` **(schema)**, `POST /admin/users` **(schema)** | List and invite. Users never pick their own role or facility | demo |
-| `GET /admin/devices` **(schema)**, `POST /admin/devices/:id/approve`, `/deny`, `/revoke` **(schema)** | Approve, deny, revoke | later |
 | `GET /admin/chains/:facilityId/:type` **(schema)**, `PUT /admin/chains/:facilityId/:type` **(schema)** | `chainWire`: levels `{ level, label, place, userIds, channels, offsetSeconds }`, `repeatEverySeconds`, flags. **`userIds` says whom the worker notifies**; a level without recipients alerts nobody. `type` is `URGENT / ROUTINE / MENTAL_HEALTH`; only `URGENT` is required for the demo | demo |
 | `GET /admin/audit` **(schema)** | Append-only, hash-chained entries | demo |
 | `POST /admin/demo/reset` **(schema)** | `{ ok: true }`. Demo environments only; `403` elsewhere | demo |
@@ -167,6 +165,7 @@ Always private, whatever she shares: diagnoses, test results, mood answers, addr
 - v2.3: mother identifiers and more ANC tests. Every mother gets a **Mama Care ID** (`careId`, `MC-XXXX-XXXX`, unique across facilities); registration takes optional `nationalId` and `ancCardNo`. New `POST /mothers/lookup` finds a mother at any facility by exact ID and returns a summary without sensitive results. Observations add `HIV`, `SYPHILIS`, `URINE_PROTEIN` (qualitative) and `BLOOD_GLUCOSE`, `IPTP_DOSE`, `TETANUS_DOSE`, `FETAL_HEART_RATE`, `FUNDAL_HEIGHT_CM`. `motherWire` adds `careId`, `nationalId`, `ancCardNo`, `latestResults` (optional in the schema until the web mock fills them; the server always sends them). The referral payload adds `results` and `mother.careId`. HIV and syphilis are sensitive (CLAUDE.md rule 9).
 
 - v2.1: `GET /referrals` rows carry `motherName` and `motherAge`; `GET /referrals/:id` returns `referralDetailWire` with the clinical `payload` (`referralPayloadWire`). Blood requirement pre-alert (REF-4), interventions and medications are still to add.
+- v2.3: **device approval removed** (no `/devices/me`, no `/admin/devices*`, no `session.device`, no `DEVICES_PENDING`). Access is controlled by users and roles per facility.
 - v2.2: added the family side (`/family/*`) with schemas: SMS-code sign-in, the mother's plain-language view, next-of-kin view limited by her sharing choices, check-in reports and the help alert.
 - v2: reshaped after the backend review. Login returns an access token. Acknowledge bodies are empty (the server knows who). ANC contacts send observations only and the server computes flags. Close takes `{ outcome, result?, note? }`. `motherWire` is database-shaped (structured observations, nullable columns, DB risk enum). Chain levels carry `userIds`. Added schemas for `GET /me`, logout, `GET /referrals/:id`, demo reset, the SSE event and the error body. Removed the sync routes, pagination, and offline notes; device approval downgraded to later; decisions O1 to O6 recorded; route paths now match the schemas.
 - v1.2 and earlier: see git history.

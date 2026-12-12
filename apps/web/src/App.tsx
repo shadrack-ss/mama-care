@@ -12,7 +12,7 @@ import { uuidv7 } from "uuidv7";
 import { ancContactHistory } from "./api/seed";
 import { pregnancySmsSchedule, smsMessages } from "./data";
 import { AdminConsole } from "./screens/admin/Admin";
-import { ChooseFacility, DevicePending, NotificationPrompt } from "./screens/Access";
+import { ChooseFacility, NotificationPrompt } from "./screens/Access";
 import { DeliveryRecord } from "./screens/Delivery";
 import { FlagDetail } from "./screens/Flag";
 import { Home } from "./screens/Home";
@@ -227,7 +227,7 @@ function App() {
   // Mother and next-of-kin access is separate from staff sign-in (Figma E1, F1 to F7).
   const [family, setFamily] = useState<FamilySession | null>(null);
   const [familyEntry, setFamilyEntry] = useState(false);
-  const { session, membership, key, locked, offline, signOut, needsFacility, devicePending } = useApp();
+  const { session, membership, key, locked, offline, signOut, needsFacility } = useApp();
   const sync = useSync();
   const qc = useQueryClient();
   const [screen, setScreen] = useState<Screen>("home");
@@ -293,7 +293,6 @@ function App() {
       : <div className="app"><main className="main main--signin"><SignIn onFamily={() => setFamilyEntry(true)} /></main></div>;
   }
   if (locked || !key) return <div className="app"><main className="main main--signin"><Unlock /></main></div>;
-  if (devicePending) return <div className="app"><main className="main main--signin"><DevicePending /></main></div>;
   if (needsFacility) return <div className="app"><main className="main main--signin"><ChooseFacility /></main></div>;
   if (!notifDone) return <div className="app"><main className="main main--signin"><NotificationPrompt onDone={() => { void db.meta.put({ key: "notifPromptDone", value: true }); setNotifDone(true); }} /></main></div>;
   if (role === "ADMIN") return <AdminConsole />;

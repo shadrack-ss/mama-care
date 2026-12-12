@@ -1,6 +1,6 @@
 import type {
   FamilyHelpResponse, FamilyReportRequest, FamilyReportResponse, FamilySharingWire, FamilyVerifyResponse, FamilyViewWire,
-  AdminDashboardWire, AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest, DeviceMeWire,
+  AdminDashboardWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest,
   DuplicateCandidateWire, FlagDetailWire, HomeSummaryWire, LoginResponse, MessageWire, MotherWire, RecordContactRequest,
   RecordDeliveryRequest, RecordObservationRequest, ReferralDetailWire, ReferralWire, RegisterMotherRequest, SessionWire, TimelineEntryWire,
 } from "@mama-care/shared";
@@ -34,8 +34,6 @@ export interface WireApi {
   adminDashboard(): Promise<AdminDashboardWire>;
   adminUsers(): Promise<AdminUserWire[]>;
   inviteUser(req: { name: string; phone: string; facilityId: string; role: "NURSING" | "CLINICAL" | "ADMIN" }): Promise<AdminUserWire>;
-  adminDevices(): Promise<AdminDeviceWire[]>;
-  deviceAction(id: string, action: "approve" | "deny" | "revoke"): Promise<AdminDeviceWire>;
   getChain(facilityId: string, type: ChainWire["type"]): Promise<ChainWire>;
   saveChain(chain: ChainWire): Promise<ChainWire>;
   adminAudit(): Promise<AuditEntryWire[]>;
@@ -46,7 +44,6 @@ export interface WireApi {
   recordObservation(motherId: string, req: RecordObservationRequest): Promise<MotherWire>;
   recordDelivery(motherId: string, req: RecordDeliveryRequest): Promise<MotherWire>;
   timeline(motherId: string): Promise<TimelineEntryWire[]>;
-  deviceMe(): Promise<DeviceMeWire>;
   familyRequestCode(req: { phone: string }): Promise<{ ok: true; demoCode?: string }>;
   familyVerify(req: { phone: string; code: string }): Promise<FamilyVerifyResponse>;
   familyMe(): Promise<FamilyViewWire>;
@@ -118,8 +115,6 @@ export function adaptApi(w: WireApi): Api {
     adminDashboard: () => w.adminDashboard(),
     adminUsers: () => w.adminUsers(),
     inviteUser: (req) => w.inviteUser(req),
-    adminDevices: () => w.adminDevices(),
-    deviceAction: (id, action) => w.deviceAction(id, action),
     getChain: (f, t) => w.getChain(f, t),
     saveChain: (c) => w.saveChain(c),
     adminAudit: () => w.adminAudit(),
@@ -129,7 +124,6 @@ export function adaptApi(w: WireApi): Api {
     recordObservation: async (m, r) => motherFromWire(await w.recordObservation(m, r)),
     recordDelivery: async (m, r) => motherFromWire(await w.recordDelivery(m, r)),
     timeline: (m) => w.timeline(m),
-    deviceMe: () => w.deviceMe(),
     familyRequestCode: (req) => w.familyRequestCode(req),
     familyVerify: (req) => w.familyVerify(req),
     familyMe: () => w.familyMe(),

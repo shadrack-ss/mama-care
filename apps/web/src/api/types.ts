@@ -1,6 +1,6 @@
 import type {
   FamilyHelpResponse, FamilyReportRequest, FamilyReportResponse, FamilySharingWire, FamilyVerifyResponse, FamilyViewWire,
-  AdminDashboardWire, AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest, DeviceMeWire,
+  AdminDashboardWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest,
   DuplicateCandidateWire, FlagDetailWire, HomeSummaryWire, MessageWire, RecordContactRequest, RecordDeliveryRequest,
   MotherWire, RecordObservationRequest, ReferralDetailWire, ReferralWire, RegisterMotherRequest, SessionWire, TimelineEntryWire,
 } from "@mama-care/shared";
@@ -66,8 +66,6 @@ export interface Api {
   adminDashboard(): Promise<AdminDashboardWire>;
   adminUsers(): Promise<AdminUserWire[]>;
   inviteUser(req: { name: string; phone: string; facilityId: string; role: Role }): Promise<AdminUserWire>;
-  adminDevices(): Promise<AdminDeviceWire[]>;
-  deviceAction(id: string, action: "approve" | "deny" | "revoke"): Promise<AdminDeviceWire>;
   getChain(facilityId: string, type: ChainWire["type"]): Promise<ChainWire>;
   saveChain(chain: ChainWire): Promise<ChainWire>;
   adminAudit(): Promise<AuditEntryWire[]>;
@@ -77,7 +75,6 @@ export interface Api {
   recordObservation(motherId: string, req: RecordObservationRequest): Promise<MotherDto>;
   recordDelivery(motherId: string, req: RecordDeliveryRequest): Promise<MotherDto>;
   timeline(motherId: string): Promise<TimelineEntryWire[]>;
-  deviceMe(): Promise<DeviceMeWire>;
   familyRequestCode(req: { phone: string }): Promise<{ ok: true; demoCode?: string }>;
   familyVerify(req: { phone: string; code: string }): Promise<FamilyVerifyResponse>;
   familyMe(): Promise<FamilyViewWire>;
@@ -92,7 +89,7 @@ export class NetworkError extends Error {
 
 export type {
   FamilyHelpResponse, FamilyReportRequest, FamilyReportResponse, FamilySharingWire, FamilyVerifyResponse, FamilyViewWire,
-  AdminDashboardWire, AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest, DeviceMeWire,
+  AdminDashboardWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest,
   DuplicateCandidateWire, FlagDetailWire, HomeSummaryWire, RecordContactRequest, RecordDeliveryRequest,
   RecordObservationRequest, RegisterMotherRequest, TimelineEntryWire,
 };

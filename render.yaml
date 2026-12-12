@@ -1,0 +1,29 @@
+# Render Blueprint: the API and the escalation worker, both always-on, sharing one Neon database.
+# Secret values are entered in the Render dashboard (sync: false), never stored in this repo.
+services:
+  - type: web
+    name: mama-care-api
+    runtime: node
+    plan: starter            # free plans sleep after idle; escalation must never sleep
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm build:shared && pnpm --filter @mama-care/api build
+    startCommand: pnpm --filter @mama-care/api start
+    healthCheckPath: /health
+    envVars: &env
+      - { key: NODE_VERSION, value: "22" }
+      - { key: DATABASE_URL, sync: false }
+      - { key: DIRECT_URL, sync: false }
+      - { key: JWT_SECRET, sync: false }
+      - { key: PAYLOAD_KEY_HEX, sync: false }
+      - { key: CORS_ORIGINS, sync: false }
+      - { key: JWT_TTL_SECONDS, value: "43200" }
+      - { key: ALLOW_REAL_DATA, value: "false" }
+      - { key: DEMO_RESET_ENABLED, value: "true" }
+      - { key: FAMILY_DEMO_CODES, value: "true" }
+      - { key: ESCALATION_POLL_MS, value: "1000" }
+  - type: worker
+    name: mama-care-worker
+    runtime: node
+    plan: starter
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm build:shared && pnpm --filter @mama-care/api build
+    startCommand: pnpm --filter @mama-care/api start:worker
+    envVars: *env

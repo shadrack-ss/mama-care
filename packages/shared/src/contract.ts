@@ -30,16 +30,12 @@ export const ruleFlagWire = z.object({
   status: z.enum(['OPEN', 'ACKNOWLEDGED', 'RESOLVED']).optional(),
 });
 
-export const deviceStatusWire = z.enum(['PENDING', 'APPROVED', 'REVOKED']);
-
 export const emptyBody = z.object({}).strict();
 export const okResponse = z.object({ ok: z.literal(true) });
 
 export const sessionWire = z.object({
   user: z.object({ id: z.string(), staffId: z.string(), name: z.string() }),
   memberships: z.array(z.object({ facilityId: id, facilityName: z.string(), role: roleWire })).min(1),
-  /** A pending device may sign in but cannot read or write data until an administrator approves it. */
-  device: z.object({ code: z.string(), label: z.string(), status: deviceStatusWire, requestedAt: iso }).optional(),
 });
 
 export const resultStatusWire = z.enum(['RECORDED', 'PENDING', 'NOT_PERFORMED']);
@@ -368,7 +364,6 @@ export const timelineEntryWire = z.object({
   detail: z.string(),
 });
 
-export const deviceMeWire = z.object({ code: z.string(), label: z.string(), status: deviceStatusWire, requestedAt: iso });
 
 // ---------- Family access: the mother and her next of kin (Figma E1, F1 to F7; SRS FR-APP) ----------
 export const familyRoleWire = z.enum(['MOTHER', 'KIN']);
@@ -476,7 +471,7 @@ export const adminDashboardWire = z.object({
     }),
   ),
   facilityActivity: z.array(z.object({ facilityId: id, name: z.string(), referrals: z.number().int() })),
-  needsAttention: z.array(z.object({ type: z.enum(['DEVICES_PENDING', 'DUPLICATE', 'INVITED_NOT_SIGNED_IN']), label: z.string() })),
+  needsAttention: z.array(z.object({ type: z.enum(['DUPLICATE', 'INVITED_NOT_SIGNED_IN']), label: z.string() })),
 });
 
 export const userStatusWire = z.enum(['ACTIVE', 'INVITED', 'DISABLED']);
@@ -486,11 +481,6 @@ export const adminUserWire = z.object({
 });
 export const inviteUserRequest = z.object({
   name: z.string().min(1), phone: z.string().min(7), facilityId: id, role: roleWire,
-});
-
-export const adminDeviceWire = z.object({
-  id: z.string(), code: z.string(), label: z.string(), userName: z.string(), facilityName: z.string(),
-  firstSeenAt: iso, lastSyncAt: iso.nullable(), status: deviceStatusWire, wipedAt: iso.optional(),
 });
 
 export const chainTypeWire = z.enum(['URGENT', 'ROUTINE', 'MENTAL_HEALTH']);
@@ -610,15 +600,10 @@ export const ROUTES = {
   'POST /mothers/:id/delivery': { request: recordDeliveryRequest, response: motherWire },
   'POST /mothers/lookup': { request: motherLookupRequest, response: z.array(motherSummaryWire) },
   'GET /mothers/:id/timeline': { response: z.array(timelineEntryWire) },
-  'GET /devices/me': { response: deviceMeWire },
   'POST /mothers/duplicate-check': { request: duplicateCheckRequest, response: z.array(duplicateCandidateWire) },
   'GET /admin/dashboard': { response: adminDashboardWire },
   'GET /admin/users': { response: z.array(adminUserWire) },
   'POST /admin/users': { request: inviteUserRequest, response: adminUserWire },
-  'GET /admin/devices': { response: z.array(adminDeviceWire) },
-  'POST /admin/devices/:id/approve': { response: adminDeviceWire },
-  'POST /admin/devices/:id/deny': { response: adminDeviceWire },
-  'POST /admin/devices/:id/revoke': { response: adminDeviceWire },
   'GET /admin/chains/:facilityId/:type': { response: chainWire },
   'PUT /admin/chains/:facilityId/:type': { request: chainWire, response: chainWire },
   'POST /family/request-code': { request: familyRequestCodeRequest, response: familyRequestCodeResponse },
@@ -654,7 +639,6 @@ export type RegisterMotherRequest = z.infer<typeof registerMotherRequest>;
 export type DuplicateCandidateWire = z.infer<typeof duplicateCandidateWire>;
 export type AdminDashboardWire = z.infer<typeof adminDashboardWire>;
 export type AdminUserWire = z.infer<typeof adminUserWire>;
-export type AdminDeviceWire = z.infer<typeof adminDeviceWire>;
 export type ChainWire = z.infer<typeof chainWire>;
 export type AuditEntryWire = z.infer<typeof auditEntryWire>;
 export type HomeSummaryWire = z.infer<typeof homeSummaryWire>;
@@ -665,7 +649,6 @@ export type ResultWire = z.infer<typeof resultWire>;
 export type MotherSummaryWire = z.infer<typeof motherSummaryWire>;
 export type ObservationInputWire = z.infer<typeof observationInput>;
 export type TimelineEntryWire = z.infer<typeof timelineEntryWire>;
-export type DeviceMeWire = z.infer<typeof deviceMeWire>;
 
 /**
  * Throws with readable issues when a request or response body does not match the contract.

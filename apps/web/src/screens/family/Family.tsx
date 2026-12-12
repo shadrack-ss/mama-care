@@ -70,7 +70,7 @@ export function FamilySignIn({ onSignedIn, onStaff }: { onSignedIn: (s: FamilySe
       <p className="note note--blue">You can only see your own pregnancy, or the mother you were named next of kin for. Staff sign in on the staff screen.</p>
       <button type="button" className="demo-toggle" onClick={onStaff}>Staff sign in</button>
       <div className="demo-accounts">
-        <strong>Tap to sign in · synthetic demo data</strong>
+        <strong>Tap to sign in</strong>
         {DEMO_FAMILY.map(([p, label]) => (
           <button key={p} type="button" className="demo-tap" disabled={busy} onClick={() => void demo(p)}>
             <span><b>{label}</b><small>{p}</small></span><i>Tap</i>
