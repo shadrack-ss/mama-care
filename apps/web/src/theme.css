@@ -172,3 +172,30 @@ details.more { margin-top: 8px; } details.more > summary { cursor: pointer; min-
 .demo-tap i { font-style: normal; font-weight: 800; font-size: 12px; color: #fff; background: var(--blue); border-radius: 99px; padding: 6px 12px; } .demo-tap:disabled { opacity: .6; }
 .note code { background: #0000000d; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
 
+
+/* Family side: E1 and F1 to F7 */
+.app--pink { background: var(--pink); min-height: 100vh; }
+.fam-signin { display: flex; flex-direction: column; text-align: center; } .fam-signin .signin-card { text-align: left; } .fam-signin .signin-title { margin-top: 6px; }
+.sms-bubble { background: var(--blue-tint); border-radius: 14px; padding: 10px 14px; margin-bottom: 12px; text-align: left; } .sms-bubble small { color: var(--sub); font-size: 11px; } .sms-bubble p { margin: 2px 0 0; font-size: 14px; }
+.fcard { display: block; width: 100%; text-align: left; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+.fcard p { margin: 4px 0 0; font-size: 14px; line-height: 1.45; } .fcard strong { font-weight: 800; }
+.cap { display: block; font-size: 12px; font-weight: 700; color: var(--sub); } .big { display: block; font-size: 18px; margin: 4px 0 2px; }
+.prog { height: 10px; border-radius: 99px; background: var(--blue-tint); margin: 10px 0 8px; overflow: hidden; } .prog i { display: block; height: 100%; background: #d6277b; border-radius: 99px; }
+.fcard.referred { background: var(--rose); border-color: var(--rose-line); } .fcard.referred .cap { color: var(--rose-ink); } .fcard.referred strong { color: var(--ink); } .fcard.referred .link { display: block; margin-top: 6px; font-size: 13px; }
+.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.soft-btn { min-height: 48px; border: 0; border-radius: 12px; background: #dfeaf8; color: var(--blue-ink); font-weight: 800; font-size: 15px; text-align: left; padding: 0 14px; }
+.help-btn { width: 100%; min-height: 48px; border: 0; border-radius: 12px; background: #b0245a; color: #fff; font-weight: 800; font-size: 15px; }
+.vhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.visit dl { margin: 8px 0 0; } .visit dl > div { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; font-size: 14px; } .visit dt { color: var(--sub); } .visit dd { margin: 0; text-align: right; }
+.dangers p { display: flex; align-items: center; gap: 12px; margin: 0; padding: 12px 0; border-bottom: 1px solid #eef0f4; font-size: 15px; } .dangers p:last-child { border-bottom: 0; } .dangers i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #b0245a; }
+.rstep { display: grid; grid-template-columns: 24px 1fr auto; gap: 10px; align-items: center; padding: 6px 0; color: var(--sub); font-size: 14px; } .rstep span { width: 22px; height: 22px; border-radius: 50%; background: var(--grey); color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 800; }
+.rstep.done { color: var(--ink); } .rstep.done span { background: var(--blue); } .rstep b { font-weight: 700; } .rstep:not(.done) b { font-weight: 500; } .rstep small { color: var(--sub); }
+.yn { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; font-size: 14px; } .yn div { display: flex; gap: 6px; flex: none; }
+.yn button { min-width: 52px; min-height: 36px; border-radius: 99px; border: 1px solid #c9ced9; background: #fff; font-weight: 700; color: var(--ink); } .yn button.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+.always-private { background: #eceff4; border: 1px solid #d6dbe4; border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; } .always-private strong { font-size: 13px; color: var(--sub); } .always-private p { margin: 4px 0 0; font-size: 13px; color: var(--sub); }
+.stop-share { display: block; width: 100%; border: 0; background: none; color: #b0245a; font-weight: 800; font-size: 14px; min-height: 48px; }
+.fcard .toggle-row { padding: 12px 0; } .fcard .toggle-row strong { font-size: 14px; font-weight: 700; }
+
+.fcard .check { margin: 0; min-height: 38px; gap: 12px; font-size: 15px; font-weight: 500; color: var(--ink); }
+.fcard .check input { width: 22px; min-height: 22px; border-radius: 6px; }
+.fcard label.lbl { font-size: 12px; }

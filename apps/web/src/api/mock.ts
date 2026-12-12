@@ -1,9 +1,9 @@
-import { evaluate, type LoginResponse, type ReferralPayloadWire } from "@mama-care/shared";
+import { evaluate, type FamilyViewWire, type LoginResponse, type ReferralPayloadWire } from "@mama-care/shared";
 import type { FlagDetailWire, TimelineEntryWire, AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, DuplicateCandidateWire, MessageWire, MotherWire, ReferralWire, SessionWire } from "@mama-care/shared";
-import { smsMessages } from "../data";
+import { pregnancySmsSchedule, smsMessages } from "../data";
 import { seedNumber, uid } from "./ids";
 import { ladderAt } from "./ladder";
-import { facilities, mothers as seedMothers } from "./seed";
+import { ancContactHistory, facilities, mothers as seedMothers } from "./seed";
 import { NetworkError } from "./types";
 import type { WireApi } from "./wire";
 
@@ -46,6 +46,7 @@ interface Db {
   mothers: MotherWire[]; referrals: StoredReferral[]; messages?: MessageWire[];
   users?: AdminUserWire[]; devices?: AdminDeviceWire[]; chains?: Record<string, ChainWire>; audit?: AuditEntryWire[];
   flags?: StoredFlag[]; events?: (TimelineEntryWire & { motherId: string })[];
+  family?: { sharing: Record<string, FamilyViewWire["sharing"]>; codes: Record<string, string>; reports: unknown[] };
 }
 type StoredFlag = FlagDetailWire & { evidence: Record<string, unknown>; message: string };
 
@@ -158,6 +159,12 @@ function defaultChain(facilityId: string, type: ChainWire["type"], users: AdminU
 const chainOf = (db: Db, facilityId: string, type: ChainWire["type"]) => db.chains![`${facilityId}:${type}`] ?? defaultChain(facilityId, type, db.users);
 
 let currentUser = "System";
+/** The signed-in mother or next of kin (separate from the staff session). */
+let familySession: { role: "MOTHER" | "KIN"; motherId: string; viewerName: string } | null = null;
+const digits = (p: string) => p.replace(/\D/g, "");
+/** Demo rule: a next of kin's phone is the mother's number with 700 changed to 780. */
+const kinPhone = (m: MotherWire) => (m.phone ? digits(m.phone).replace("700", "780") : null);
+const DEFAULT_SHARING = { referral: true, facility: true, urgency: true, instructions: true, reminders: true };
 let mockSession: SessionWire | null = null;
 function log(db: Db, action: string, record: string, result = "OK", user = currentUser) {
   db.audit ??= [];
@@ -209,6 +216,62 @@ function view(r: StoredReferral): ReferralWire {
   const p = ladderAt(r.dispatchedAt, now, r.offsets, r.repeatSeconds);
   const state = p.level > 1 || p.cycle > 1 ? "ESCALATING" : now - r.dispatchedAt < 1000 ? "DISPATCHED" : "DELIVERED";
   return { ...base, state, level: p.level, cycle: p.cycle, nextDueAt: iso(p.nextDueAt) };
+}
+
+function familyView(db: Db): FamilyViewWire {
+  if (!familySession) throw new Error("Not signed in");
+  const m = db.mothers.find((x) => x.id === familySession!.motherId)!;
+  const mother = familySession.role === "MOTHER";
+  const sharing = db.family?.sharing[m.id] ?? DEFAULT_SHARING;
+  const now = clock();
+  const weeksToEdd = (Date.parse(`${m.edd}T00:00:00Z`) - now) / (7 * 86_400_000);
+  const weeks = weeksToEdd > -2 && weeksToEdd < 40 ? Math.max(1, Math.round(40 - weeksToEdd)) : null;
+  const ref = db.referrals.filter((r) => r.motherId === m.id && r.stage !== "CLOSED").sort((a, b) => b.dispatchedAt - a.dispatchedAt)[0];
+  const to = ref ? facilities.find((f) => f.id === ref.toFacilityId)?.name ?? "the receiving facility" : "";
+  const urgent = ref?.urgency !== "ROUTINE";
+  const plain = !ref ? "" : /anaemia|Hb/i.test(ref.reason) ? "Your blood count needs checking at a bigger facility."
+    : /pre-eclampsia|BP|pressure/i.test(ref.reason) ? "Your blood pressure needs checking at a bigger facility." : "You need to be seen at a bigger facility.";
+  const history = ancContactHistory[m.id] ?? [];
+  const contacts = mother ? history.map((c: { contact: number; haemoglobin: string; bp: string; facility: string }) => {
+    const hbNum = Number.parseFloat(c.haemoglobin);
+    const [sys, dia] = c.bp.split("/").map(Number);
+    const low = !Number.isNaN(hbNum) && hbNum < 11;
+    return {
+      n: c.contact, at: iso(now - (m.anc - c.contact) * 14 * 86_400_000), facility: c.facility,
+      bp: { systolic: sys!, diastolic: dia! }, weightKg: 58 + c.contact,
+      hb: Number.isNaN(hbNum) ? { value: null, status: "NOT_PERFORMED" as const } : { value: hbNum, status: "RECORDED" as const },
+      followUp: Number.isNaN(hbNum), note: low ? "Low, iron tablets continued" : undefined,
+    };
+  }) : [];
+  const visible = mother || sharing.referral;
+  const messages: FamilyViewWire["messages"] = [];
+  if (ref && visible) {
+    messages.push({
+      id: `ref-${ref.id}`, at: iso(ref.dispatchedAt), kind: "REFERRAL", urgent: urgent && (mother || sharing.urgency),
+      title: "Referred", text: mother ? `Your referral to ${to} is received. Please go now and bring your clinic card.` : `A referral has been made${sharing.facility ? ` to ${to}` : ""}.`,
+    });
+  }
+  if (mother || sharing.reminders) {
+    pregnancySmsSchedule.forEach((r, i) => messages.push({ id: `rem-${r.id}`, at: iso(now - i * 3 * 86_400_000), kind: "REMINDER", title: r.title, text: r.message }));
+  }
+  return {
+    role: familySession.role, viewerName: familySession.viewerName,
+    mother: mother ? { name: m.name, weeks, edd: m.edd, ageYears: m.age, village: m.village } : { name: m.name },
+    nextContact: mother ? { label: `Contact ${m.anc + 1}`, at: iso(now + 28 * 86_400_000), facility: "Kamwokya HC III" } : null,
+    contacts,
+    referral: !ref || !visible ? null : {
+      state: view(ref).state,
+      ...(mother || sharing.urgency ? { urgency: ref.urgency } : {}),
+      ...(mother || sharing.facility ? { facility: to, facilityPhone: null } : {}),
+      ...(mother || sharing.instructions ? { instructions: urgent ? `Bring your clinic card and go with ${m.kin ?? "someone you trust"}. Do not wait for the next visit.` : "Please prepare to go. Bring your clinic card." } : {}),
+      ...(mother ? {
+        plainReason: plain,
+        times: { sentAt: iso(ref.dispatchedAt), receivedAt: iso(ref.dispatchedAt + 1000), expectedAt: ref.acknowledgedAt ? iso(ref.acknowledgedAt) : null, arrivedAt: ref.stage === "ARRIVED" ? iso((ref.acknowledgedAt ?? now) + 60_000) : null },
+      } : {}),
+    },
+    ...(mother ? { clinic: { name: "Kamwokya HC III", phone: null }, kinName: m.kin, sharing } : {}),
+    messages,
+  };
 }
 
 const wait = async () => {
@@ -335,6 +398,68 @@ export const mockWireApi: WireApi = {
     return motherView(db, m);
   },
   async listMessages(motherId) { await wait(); return (load().messages ?? []).filter((m) => m.motherId === motherId); },
+  async familyRequestCode({ phone }) {
+    await wait();
+    const db = load();
+    const d = digits(phone);
+    const known = db.mothers.some((m) => (m.phone && digits(m.phone) === d) || kinPhone(m) === d);
+    db.family ??= { sharing: {}, codes: {}, reports: [] };
+    if (!known) return { ok: true as const }; // same answer for unknown numbers
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    db.family.codes[d] = code;
+    save(db);
+    return { ok: true as const, demoCode: code }; // a real server sends this by SMS and never returns it
+  },
+  async familyVerify({ phone, code }) {
+    await wait();
+    const db = load();
+    const d = digits(phone);
+    if (!db.family || db.family.codes[d] !== code) throw new Error("That code is not right. Ask for a new one.");
+    delete db.family.codes[d];
+    const mother = db.mothers.find((m) => m.phone && digits(m.phone) === d);
+    const kin = db.mothers.find((m) => kinPhone(m) === d);
+    const m = mother ?? kin!;
+    familySession = mother
+      // Seed names mix orders ("Nakato Harriet" is surname first); the demo mother greets as Harriet. A real record stores the given name.
+      ? { role: "MOTHER", motherId: m.id, viewerName: m.name.split(" ")[seedNumber(m.id) === 13 ? 1 : 0]! }
+      : { role: "KIN", motherId: m.id, viewerName: m.kin ?? "Family" };
+    save(db);
+    return { accessToken: `family.${familySession.role}.${clock()}`, role: familySession.role, viewerName: familySession.viewerName };
+  },
+  async familyMe() { await wait(); return familyView(load()); },
+  async familySetSharing(req) {
+    await wait();
+    if (!familySession) throw new Error("Not signed in");
+    if (familySession.role !== "MOTHER") throw new Error("Only the mother can change what is shared");
+    const db = load();
+    db.family ??= { sharing: {}, codes: {}, reports: [] };
+    db.family.sharing[familySession.motherId] = req;
+    save(db);
+    return familyView(db);
+  },
+  async familyReport(req) {
+    await wait();
+    if (familySession?.role !== "MOTHER") throw new Error("Only the mother can send a check-in");
+    const db = load();
+    db.family ??= { sharing: {}, codes: {}, reports: [] };
+    db.family.reports.push({ ...req, motherId: familySession.motherId, selfReported: true }); // never a clinician observation (MH-9)
+    log(db, "Self-reported check-in", db.mothers.find((m) => m.id === familySession!.motherId)?.name ?? "Mother", req.symptoms.length ? "Symptoms reported" : "OK", "Mother (self-report)");
+    save(db);
+    return { ok: true as const, seekCareNow: req.symptoms.length > 0 };
+  },
+  async familyHelp() {
+    await wait();
+    if (familySession?.role !== "MOTHER") throw new Error("Only the mother can ask for help");
+    const db = load();
+    const m = db.mothers.find((x) => x.id === familySession!.motherId)!;
+    const consented = seedNumber(m.id) % 7 !== 0;
+    db.messages ??= [];
+    const text = `Mama Care: ${m.name} needs help. Please call her or take her to the clinic now.`;
+    db.messages.unshift({ id: `help-${clock()}`, motherId: m.id, at: iso(clock()), channel: "SMS", to: "Next of kin", text, status: consented ? "DELIVERED" : "SUPPRESSED", ...(consented ? {} : { reason: "No SMS consent on record for this contact" }) });
+    log(db, "Mother asked for help", m.name, "Clinic and next of kin told", "Mother (self-report)");
+    save(db);
+    return { ok: true as const, told: ["Kamwokya HC III", ...(consented && m.kin ? [m.kin] : [])] };
+  },
   async resetDemo() { await wait(); save(seedAdmin(seed())); return { ok: true as const }; },
   async me() { await wait(); if (!mockSession) throw new Error("Not signed in"); return mockSession; },
   async logout() { await wait(); mockSession = null; return { ok: true as const }; },

@@ -24,7 +24,7 @@ function Passphrase({ value, onChange, autoFocus }: { value: string; onChange: (
 }
 
 /** Lean sign-in (Figma A1): staff ID or phone + passphrase. Role and facility come from the server (SDD 8.3). */
-export function SignIn() {
+export function SignIn({ onFamily }: { onFamily?: () => void }) {
   const { signIn } = useApp();
   const [identifier, setIdentifier] = useState("");
   const [passphrase, setPassphrase] = useState("");
@@ -63,6 +63,7 @@ export function SignIn() {
         <p className="hint">Forgot your passphrase? Ask your facility administrator.</p>
       </form>
       <p className="note note--blue">Your role and facility are assigned by your administrator. You do not choose them here.</p>
+      {onFamily && <button type="button" className="demo-toggle" onClick={onFamily}>Mother or family? Sign in with your phone</button>}
       {DEMO_LOGIN && (
         <div className="demo-accounts">
           <strong>Tap to sign in · synthetic demo data</strong>

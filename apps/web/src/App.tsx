@@ -21,6 +21,7 @@ import { RegisterMother } from "./screens/Register";
 import { AncForm, FlagList } from "./screens/Anc";
 import { CreateReferral, ReferralDetail, ReferralsScreen, Tracker } from "./screens/Referrals";
 import { Settings } from "./screens/Settings";
+import { FamilyApp, FamilySignIn, type FamilySession } from "./screens/family/Family";
 import { SignIn, Unlock } from "./screens/SignIn";
 import { useApp } from "./state/app";
 import { loadPendingReferrals, useSync } from "./state/sync";
@@ -223,6 +224,9 @@ const NO_REFERRALS: ReferralDto[] = [];
 const NO_MOTHERS: MotherDto[] = [];
 
 function App() {
+  // Mother and next-of-kin access is separate from staff sign-in (Figma E1, F1 to F7).
+  const [family, setFamily] = useState<FamilySession | null>(null);
+  const [familyEntry, setFamilyEntry] = useState(false);
   const { session, membership, key, locked, offline, signOut, needsFacility, devicePending } = useApp();
   const sync = useSync();
   const qc = useQueryClient();
@@ -282,7 +286,12 @@ function App() {
 
   function openMother(id: string) { setSelectedMotherId(id); setScreen("profile"); }
 
-  if (!signedIn) return <div className="app"><main className="main main--signin"><SignIn /></main></div>;
+  if (family) return <FamilyApp session={family} onSignOut={() => setFamily(null)} />;
+  if (!signedIn) {
+    return familyEntry
+      ? <div className="app app--pink"><main className="main main--signin"><FamilySignIn onSignedIn={setFamily} onStaff={() => setFamilyEntry(false)} /></main></div>
+      : <div className="app"><main className="main main--signin"><SignIn onFamily={() => setFamilyEntry(true)} /></main></div>;
+  }
   if (locked || !key) return <div className="app"><main className="main main--signin"><Unlock /></main></div>;
   if (devicePending) return <div className="app"><main className="main main--signin"><DevicePending /></main></div>;
   if (needsFacility) return <div className="app"><main className="main main--signin"><ChooseFacility /></main></div>;
