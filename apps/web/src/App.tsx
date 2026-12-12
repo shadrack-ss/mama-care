@@ -400,6 +400,11 @@ function App() {
         {nav.map((item) => <button key={item.screen} className={screen === item.screen ? "active" : ""} onClick={() => setScreen(item.screen)}>
           <span aria-hidden="true">{item.icon}</span>{item.label}
         </button>)}
+        <div className="nav-user">
+          <strong>{session.user.name}</strong>
+          <small>{roleLabel} · {membership.facilityName}</small>
+          <button type="button" onClick={signOut}>Sign out</button>
+        </div>
       </nav>
     </div>
   );
