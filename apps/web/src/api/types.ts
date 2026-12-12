@@ -1,4 +1,4 @@
-import type { AdminDashboardWire, AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, DuplicateCandidateWire, MessageWire, MotherWire, ReferralWire, RegisterMotherRequest, RuleFlag, SessionWire } from "@mama-care/shared";
+import type { DeviceMeWire, FlagDetailWire, HomeSummaryWire, RecordDeliveryRequest, RecordObservationRequest, TimelineEntryWire, AdminDashboardWire, AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, DuplicateCandidateWire, MessageWire, MotherWire, ReferralWire, RegisterMotherRequest, RuleFlag, SessionWire } from "@mama-care/shared";
 
 /** UI models. They are the wire DTOs from packages/shared/src/contract.ts, with times as epoch ms. */
 export type Role = SessionWire["memberships"][number]["role"];
@@ -44,9 +44,16 @@ export interface Api {
   getChain(facilityId: string, type: ChainWire["type"]): Promise<ChainWire>;
   saveChain(chain: ChainWire): Promise<ChainWire>;
   adminAudit(): Promise<AuditEntryWire[]>;
+  homeSummary(): Promise<HomeSummaryWire>;
+  getFlag(id: string): Promise<FlagDetailWire>;
+  acknowledgeFlag(id: string, actorName: string): Promise<FlagDetailWire>;
+  recordObservation(motherId: string, req: RecordObservationRequest): Promise<MotherDto>;
+  recordDelivery(motherId: string, req: RecordDeliveryRequest): Promise<MotherDto>;
+  timeline(motherId: string): Promise<TimelineEntryWire[]>;
+  deviceMe(): Promise<DeviceMeWire>;
 }
 
-export type { AdminDashboardWire, AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, DuplicateCandidateWire, RegisterMotherRequest };
+export type { DeviceMeWire, FlagDetailWire, HomeSummaryWire, RecordDeliveryRequest, RecordObservationRequest, TimelineEntryWire, AdminDashboardWire, AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, DuplicateCandidateWire, RegisterMotherRequest };
 
 export class NetworkError extends Error {
   constructor() { super("No connection"); }

@@ -1,4 +1,4 @@
-import type { AdminDashboardWire, AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, DuplicateCandidateWire, MessageWire, MotherWire, ReferralWire, RegisterMotherRequest, RuleFlag, SessionWire } from "@mama-care/shared";
+import type { DeviceMeWire, FlagDetailWire, HomeSummaryWire, RecordDeliveryRequest, RecordObservationRequest, TimelineEntryWire, AdminDashboardWire, AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, DuplicateCandidateWire, MessageWire, MotherWire, ReferralWire, RegisterMotherRequest, RuleFlag, SessionWire } from "@mama-care/shared";
 import type { Api, CreateReferralInput, ReferralDto, Visit } from "./types";
 
 /**
@@ -30,6 +30,13 @@ export interface WireApi {
   getChain(facilityId: string, type: ChainWire["type"]): Promise<ChainWire>;
   saveChain(chain: ChainWire): Promise<ChainWire>;
   adminAudit(): Promise<AuditEntryWire[]>;
+  homeSummary(): Promise<HomeSummaryWire>;
+  getFlag(id: string): Promise<FlagDetailWire>;
+  acknowledgeFlag(id: string, actorName: string): Promise<FlagDetailWire>;
+  recordObservation(motherId: string, req: RecordObservationRequest): Promise<MotherWire>;
+  recordDelivery(motherId: string, req: RecordDeliveryRequest): Promise<MotherWire>;
+  timeline(motherId: string): Promise<TimelineEntryWire[]>;
+  deviceMe(): Promise<DeviceMeWire>;
 }
 
 const ms = (iso: string) => Date.parse(iso);
@@ -66,5 +73,12 @@ export function adaptApi(w: WireApi): Api {
     getChain: (f, t) => w.getChain(f, t),
     saveChain: (c) => w.saveChain(c),
     adminAudit: () => w.adminAudit(),
+    homeSummary: () => w.homeSummary(),
+    getFlag: (id) => w.getFlag(id),
+    acknowledgeFlag: (id, a) => w.acknowledgeFlag(id, a),
+    recordObservation: (m, r) => w.recordObservation(m, r),
+    recordDelivery: (m, r) => w.recordDelivery(m, r),
+    timeline: (m) => w.timeline(m),
+    deviceMe: () => w.deviceMe(),
   };
 }

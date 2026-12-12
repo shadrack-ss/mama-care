@@ -5,11 +5,17 @@ import { AlertBar, useReferralAlerts } from "./components/Alerts";
 import { NotYetSentBanner } from "./components/Banners";
 import { loadCache, saveCache } from "./lib/storage/cache";
 import { Back, Button, Detail, RiskTag, SectionTitle, Stat } from "./components/ui";
-import { isUrgent, stateLabel, urgencyLabel } from "./lib/labels";
+import { isOpen as isOpenRef, isUrgent, stateLabel, urgencyLabel } from "./lib/labels";
 import { uid } from "./api/ids";
+import { uuidv7 } from "uuidv7";
 import { ancContactHistory } from "./api/seed";
 import { pregnancySmsSchedule, smsMessages } from "./data";
 import { AdminConsole } from "./screens/admin/Admin";
+import { ChooseFacility, DevicePending, NotificationPrompt } from "./screens/Access";
+import { DeliveryRecord } from "./screens/Delivery";
+import { FlagDetail } from "./screens/Flag";
+import { Home } from "./screens/Home";
+import { MothersList, type MotherFilter } from "./screens/Mothers";
 import { RegisterMother } from "./screens/Register";
 import { AncForm, FlagList } from "./screens/Anc";
 import { CreateReferral, ReferralsScreen, Tracker } from "./screens/Referrals";
@@ -17,6 +23,8 @@ import { Settings } from "./screens/Settings";
 import { SignIn, Unlock } from "./screens/SignIn";
 import { useApp } from "./state/app";
 import { loadPendingReferrals, useSync } from "./state/sync";
+import { db } from "./lib/storage/db";
+import type { TimelineEntryWire } from "@mama-care/shared";
 
 type Screen =
   | "signin"
@@ -33,7 +41,9 @@ type Screen =
   | "kin"
   | "settings"
   | "admin"
-  | "register";
+  | "register"
+  | "flag"
+  | "delivery";
 type Referral = ReferralDto;
 
 const navItems: { label: string; screen: Screen; icon: string }[] = [
@@ -51,33 +61,24 @@ function MotherRow({ mother, onClick }: { mother: MotherDto; onClick: () => void
   </button>;
 }
 
-function MothersScreen({ mothers, onOpen, onRegister }: { mothers: MotherDto[]; onOpen: (id: string) => void; onRegister: () => void }) {
-  const [search, setSearch] = useState("");
-  const filtered = mothers.filter((m) => m.name.toLowerCase().includes(search.toLowerCase()));
-  return <section>
-    <div className="page-heading"><p className="eyebrow">Care registry</p><h1>Mothers</h1><p className="muted">{mothers.length} mothers in active care</p><Button variant="outline" onClick={onRegister}>Register mother</Button></div>
-    <label className="search-label">Search mothers
-      <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name" />
-    </label>
-    <div className="card list-card">{filtered.length ? filtered.map((m) => <MotherRow key={m.id} mother={m} onClick={() => onOpen(m.id)} />) : <p className="empty">No mothers match</p>}</div>
-  </section>;
-}
-
-function Profile({ mother, visit, role, husband, sharing, referral, onUpdateSharing, onUpdateHusband, onBack, onGo }: { mother: MotherDto; visit?: { bp: string; weight: string; hb: string; date: string }; role: string; husband: { name: string; phone: string }; sharing: Record<string, boolean>; referral?: Referral; onUpdateSharing: (key: string, value: boolean) => void; onUpdateHusband: (d: { name: string; phone: string }) => void; onBack: () => void; onGo: (s: Screen) => void }) {
+function Profile({ mother, visit, role, husband, sharing, referral, timeline, onOpenFlag, onUpdateSharing, onUpdateHusband, onBack, onGo }: { timeline: TimelineEntryWire[]; onOpenFlag: (id: string) => void; mother: MotherDto; visit?: { bp: string; weight: string; hb: string; date: string }; role: string; husband: { name: string; phone: string }; sharing: Record<string, boolean>; referral?: Referral; onUpdateSharing: (key: string, value: boolean) => void; onUpdateHusband: (d: { name: string; phone: string }) => void; onBack: () => void; onGo: (s: Screen) => void }) {
   const [editingHusband, setEditingHusband] = useState(false);
   const [husbandDraft, setHusbandDraft] = useState(husband);
   const [showAllAnc, setShowAllAnc] = useState(false);
   const [selectedAncContact, setSelectedAncContact] = useState<number | null>(null);
   return <section>
     {role !== "Mother" && <Back onClick={onBack} />}
-    <div className="profile-heading"><div><p className="eyebrow">{role === "Mother" ? "My care profile" : "Mother profile"}</p><h1>{mother.name}</h1></div><RiskTag risk={mother.risk} /></div>
+    <div className="profile-heading"><div><p className="eyebrow">{role === "Mother" ? "My care profile" : `Mother profile · ${mother.code}`}</p><h1>{mother.name}</h1></div><RiskTag risk={mother.risk} /></div>
     <div className="card detail-grid">
       <Detail label="Age" value={`${mother.age} years`} /><Detail label="Gravida" value={`G${mother.gravida}`} />
       <Detail label="ANC contact" value={`${mother.anc} contacts`} /><Detail label="EDD" value={mother.edd} />
       <Detail label="Village" value={mother.village} /><Detail label="Blood group" value={mother.bloodGroup} /><Detail label="Next of kin" value={mother.kin} />
       <Detail label="Phone" value={mother.phone} />
     </div>
-    <FlagList flags={mother.flags} />
+    <div className="flag-list" aria-label="Open flags">{mother.flags.map((f) => (
+      <button key={f.ruleCode} className={`flag flag-btn ${f.severity === "HIGH" ? "flag--high" : ""}`} onClick={() => f.id && onOpenFlag(f.id)}>
+        <strong>{f.kind === "UNRESOLVED" ? "Unresolved: " : ""}{f.message}</strong><small>Rule {f.ruleCode} · tap for why</small>
+      </button>))}</div>
     <div className="card anc-summary">
       <div className="card-heading"><div><p className="eyebrow">ANC contact details</p><h2>Contact {mother.anc}</h2></div><span className="tag tag--low">Current</span></div>
       <div className="anc-observations">
@@ -132,7 +133,14 @@ function Profile({ mother, visit, role, husband, sharing, referral, onUpdateShar
     </div>}
     {referral && <div className="card reason-card"><p className="eyebrow">Latest referral reason</p><h2>{referral.reason}</h2><span>{facilities.find((f) => f.id === referral.toFacilityId)?.name} · {stateLabel(referral)}</span></div>}
     {visit && <div className="card saved-visit"><div><p className="eyebrow">Latest ANC visit · {visit.date}</p><h2>{visit.bp} mmHg</h2></div><div><span>Weight <b>{visit.weight} kg</b></span><span>Haemoglobin <b>{visit.hb}</b></span></div></div>}
+    <div className="card timeline-card"><p className="eyebrow">Timeline</p>
+      {timeline.length === 0 && <p className="muted">Nothing recorded yet.</p>}
+      {timeline.map((t, i) => (
+        <div className="tl-row" key={i}><time>{new Date(t.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</time><span><strong>{t.title}</strong><small>{t.detail}</small></span></div>
+      ))}
+    </div>
     <div className={`action-grid ${role === "Mother" ? "action-grid--mother" : ""}`}>
+      <Button variant="soft" onClick={() => onGo("delivery")}>Delivery record</Button>
       {role !== "Mother" && <Button onClick={() => onGo("anc")}>Record ANC visit</Button>}
       {role !== "Mother" && <Button variant="outline" onClick={() => onGo("create")}>Create referral</Button>}
       <Button variant="soft" onClick={() => onGo("postnatal")}>Postnatal follow-up</Button>
@@ -200,12 +208,15 @@ function NextOfKinView({ mother, referral, sharing, language, standalone, onBack
 }
 
 function App() {
-  const { session, membership, key, locked, offline, signOut } = useApp();
+  const { session, membership, key, locked, offline, signOut, needsFacility, devicePending } = useApp();
   const sync = useSync();
   const qc = useQueryClient();
   const [screen, setScreen] = useState<Screen>("home");
   const [selectedMotherId, setSelectedMotherId] = useState(uid("m", 13));
   const [selectedReferralId, setSelectedReferralId] = useState<string>("");
+  const [selectedFlagId, setSelectedFlagId] = useState<string>("");
+  const [filter, setFilter] = useState<MotherFilter>("all");
+  const [notifDone, setNotifDone] = useState(true);
   const [language, setLanguage] = useState("English");
   const [feedback, setFeedback] = useState<{ id: number; motherId: string; date: string; checks: string[]; moodScore: number; notes: string }[]>([]);
   const [husbands, setHusbands] = useState<Record<string, { name: string; phone: string }>>({});
@@ -215,6 +226,9 @@ function App() {
   const motherQ = useQuery({ queryKey: ["mothers"], queryFn: () => api.listMothers(), enabled: signedIn && !offline, staleTime: 5000 });
   // Server-derived timers: poll every second (stand-in for server-sent events, SDD plan).
   const refQ = useQuery({ queryKey: ["referrals"], queryFn: () => api.listReferrals(), enabled: signedIn && !offline, refetchInterval: 1000 });
+  const homeQ = useQuery({ queryKey: ["home"], queryFn: () => api.homeSummary(), enabled: signedIn && !offline && screen === "home", refetchInterval: 5000 });
+  const flagQ = useQuery({ queryKey: ["flag", selectedFlagId], queryFn: () => api.getFlag(selectedFlagId), enabled: signedIn && !offline && screen === "flag" && !!selectedFlagId });
+  const timelineQ = useQuery({ queryKey: ["timeline", selectedMotherId], queryFn: () => api.timeline(selectedMotherId), enabled: signedIn && !offline && screen === "profile" });
   const pendQ = useQuery({ queryKey: ["pending"], queryFn: () => loadPendingReferrals(key!), enabled: !!key, refetchInterval: 1500 });
 
   const [cache, setCache] = useState<{ mothers?: MotherDto[]; referrals?: ReferralDto[] }>({});
@@ -239,7 +253,12 @@ function App() {
   const openCount = serverRefs.filter((r) => r.nextDueAt !== null).length;
   const urgentCount = serverRefs.filter((r) => isUrgent(r.urgency) && r.nextDueAt !== null && r.toFacilityId === facilityId).length;
 
-  useEffect(() => { if (role === "ADMIN") setScreen("admin"); else setScreen("home"); }, [session?.user.id, role]);
+  useEffect(() => { setScreen("home"); }, [session?.user.id, role, membership?.facilityId]);
+  // Offer referral alerts once to staff who receive referrals (Figma E6).
+  useEffect(() => {
+    if (!signedIn || role === "NURSING" || typeof Notification === "undefined" || Notification.permission !== "default") return;
+    void db.meta.get("notifPromptDone").then((r) => setNotifDone(!!r));
+  }, [signedIn, role]);
 
   const nav = useMemo(() => role === "ADMIN"
     ? [{ label: "Dashboard", screen: "admin" as Screen, icon: "▦" }, { label: "Referrals", screen: "referrals" as Screen, icon: "⇄" }, { label: "Settings", screen: "settings" as Screen, icon: "⚙" }]
@@ -249,6 +268,9 @@ function App() {
 
   if (!signedIn) return <div className="app"><main className="main main--signin"><SignIn /></main></div>;
   if (locked || !key) return <div className="app"><main className="main main--signin"><Unlock /></main></div>;
+  if (devicePending) return <div className="app"><main className="main main--signin"><DevicePending /></main></div>;
+  if (needsFacility) return <div className="app"><main className="main main--signin"><ChooseFacility /></main></div>;
+  if (!notifDone) return <div className="app"><main className="main main--signin"><NotificationPrompt onDone={() => { void db.meta.put({ key: "notifPromptDone", value: true }); setNotifDone(true); }} /></main></div>;
   if (role === "ADMIN") return <AdminConsole />;
   if (!selectedMother) return <div className="app"><main className="main"><p className="muted">{offline ? "Offline: no cached mothers on this phone yet." : "Loading…"}</p></main></div>;
 
@@ -272,31 +294,28 @@ function App() {
 
       <main className="main">
         {screen === "home" && (
-          <>
-            <section className="page-heading">
-              <p className="eyebrow">{membership.facilityName}</p>
-              <h1>Good day, {session.user.name.replace(/^(Dr|Sr)\.\s*/, "").split(" ")[0]}</h1>
-              <p className="muted">Here is today’s maternal care overview.</p>
-            </section>
-            <section className="stats" aria-label="Overview">
-              <Stat value={mothers.length} label="Mothers" hint="in active care" />
-              <Stat value={openCount} label="Open referrals" hint="across facilities" />
-              <Stat value={urgentCount} label="Awaiting you" hint="needs acknowledgement" urgent={urgentCount > 0} />
-              <Stat value={pending.length} label="Not yet sent" hint={pending.length ? "send on reconnect" : "all synced"} />
-            </section>
-            <Button className="register-cta" onClick={() => setScreen("register")}>Register mother</Button>
-            <SectionTitle title="Recent mothers" action="View all" onAction={() => setScreen("mothers")} />
-            <div className="card list-card">{mothers.slice(0, 4).map((m) => <MotherRow key={m.id} mother={m} onClick={() => openMother(m.id)} />)}</div>
-          </>
+          <Home summary={homeQ.data} unsent={pending.length} name={session.user.name.replace(/^(Dr|Sr)\.\s*/, "").split(" ")[0]!} facility={membership.facilityName}
+            role={role === "CLINICAL" ? "Receiving clinician" : "Clinician"} offline={offline}
+            onRegister={() => setScreen("register")} onOpenMother={openMother}
+            onOpenReferral={() => { const r = referrals.find((x) => x.fromFacilityId === facilityId && isOpenRef(x)); if (r) { setSelectedReferralId(r.id); setScreen("tracker"); } }}
+            onFilter={(f) => { setFilter(f); setScreen("mothers"); }} />
         )}
 
-        {screen === "mothers" && <MothersScreen mothers={mothers} onOpen={openMother} onRegister={() => setScreen("register")} />}
+        {screen === "mothers" && <MothersList key={filter} initial={filter} mothers={mothers} unsentMotherIds={new Set(pending.map((p) => p.motherId))} onOpen={openMother} onRegister={() => setScreen("register")} />}
+        {screen === "flag" && flagQ.data && (
+          <FlagDetail flag={flagQ.data} offline={offline} onBack={() => setScreen("profile")}
+            onAcknowledge={async () => { await sync.acknowledgeFlag(flagQ.data!.id, session.user.name); await qc.invalidateQueries(); }}
+            onRecordHb={async (value) => { await sync.recordObservation(flagQ.data!.motherId, { id: uuidv7(), idemKey: uuidv7(), code: "HB", value, unit: "g/dL", clientTime: new Date().toISOString() }); await qc.invalidateQueries(); setScreen("profile"); }}
+            onReferral={() => setScreen("create")} />
+        )}
+        {screen === "delivery" && <DeliveryRecord mother={selectedMother} defaultPlace={membership.facilityName} onBack={() => setScreen("profile")} onSave={(req) => sync.recordDelivery(selectedMother.id, req)} />}
         {screen === "register" && <RegisterMother offline={offline} onBack={() => setScreen("mothers")} onSubmit={(req) => sync.registerMother(req)} onOpenExisting={(id) => openMother(id)} />}
         {screen === "profile" && (
           <Profile mother={selectedMother} visit={selectedMother.visit} role="Clinician"
             husband={husbands[selectedMother.id] ?? { name: selectedMother.kin, phone: selectedMother.phone }}
             sharing={kinSharing[selectedMother.id] ?? { referral: true, facility: true, urgency: true, instructions: true, reminders: true }}
-            referral={referrals.find((r) => r.motherId === selectedMother.id)}
+            referral={referrals.find((r) => r.motherId === selectedMother.id)} timeline={timelineQ.data ?? []}
+            onOpenFlag={(id) => { setSelectedFlagId(id); setScreen("flag"); }}
             onUpdateSharing={(k, v) => setKinSharing((c) => ({ ...c, [selectedMother.id]: { referral: true, facility: true, urgency: true, instructions: true, reminders: true, ...c[selectedMother.id], [k]: v } }))}
             onUpdateHusband={(d) => setHusbands((c) => ({ ...c, [selectedMother.id]: d }))}
             onBack={() => setScreen("mothers")} onGo={setScreen} />

@@ -3,7 +3,7 @@ import type { EntryResult, RuleFlag } from "@mama-care/shared";
 import { useCallback, useEffect, useRef } from "react";
 import { uuidv7 } from "uuidv7";
 import { api, NetworkError, type CreateReferralInput, type ReferralDto, type Visit } from "../api";
-import type { RegisterMotherRequest } from "@mama-care/shared";
+import type { RecordDeliveryRequest, RecordObservationRequest, RegisterMotherRequest } from "@mama-care/shared";
 import { decryptRecord } from "../lib/storage/crypto";
 import { db, type OutboxRow } from "../lib/storage/db";
 import { pushOutbox, saveWithOutbox } from "../lib/sync/outbox";
@@ -15,7 +15,10 @@ type Op =
   | { entity: "referral_arrive"; value: { id: string } }
   | { entity: "referral_close"; value: { id: string; reason: string } }
   | { entity: "visit"; value: { motherId: string; visit: Visit; flags: RuleFlag[] } }
-  | { entity: "mother"; value: RegisterMotherRequest };
+  | { entity: "mother"; value: RegisterMotherRequest }
+  | { entity: "observation"; value: { motherId: string; req: RecordObservationRequest } }
+  | { entity: "delivery"; value: { motherId: string; req: RecordDeliveryRequest } }
+  | { entity: "flag_ack"; value: { id: string; actor: string } };
 
 /**
  * Every write lands in the encrypted outbox first and is sent after; a screen never waits
@@ -40,6 +43,9 @@ export function useSync() {
               case "referral_ack": { const a = v as { id: string; actor: string }; await api.acknowledge(a.id, a.actor); break; }
               case "referral_arrive": await api.arrive((v as { id: string }).id); break;
               case "referral_close": { const c = v as { id: string; reason: string }; await api.close(c.id, c.reason); break; }
+              case "observation": { const o = v as { motherId: string; req: RecordObservationRequest }; await api.recordObservation(o.motherId, o.req); break; }
+              case "delivery": { const d = v as { motherId: string; req: RecordDeliveryRequest }; await api.recordDelivery(d.motherId, d.req); break; }
+              case "flag_ack": { const f = v as { id: string; actor: string }; await api.acknowledgeFlag(f.id, f.actor); break; }
               case "mother": await api.registerMother(v as RegisterMotherRequest); break;
               case "visit": { const x = v as { motherId: string; visit: Visit; flags: RuleFlag[] }; await api.saveVisit(x.motherId, x.visit, x.flags); break; }
             }
@@ -82,6 +88,9 @@ export function useSync() {
     acknowledge: (id: string, actor: string) => enqueue({ entity: "referral_ack", value: { id, actor } }),
     arrive: (id: string) => enqueue({ entity: "referral_arrive", value: { id } }),
     close: (id: string, reason: string) => enqueue({ entity: "referral_close", value: { id, reason } }),
+    recordObservation: (motherId: string, req: RecordObservationRequest) => enqueue({ entity: "observation", value: { motherId, req } }),
+    recordDelivery: (motherId: string, req: RecordDeliveryRequest) => enqueue({ entity: "delivery", value: { motherId, req } }),
+    acknowledgeFlag: (id: string, actor: string) => enqueue({ entity: "flag_ack", value: { id, actor } }),
     registerMother: (req: RegisterMotherRequest) => enqueue({ entity: "mother", value: req }, req.id),
     saveVisit: (motherId: string, visit: Visit, flags: RuleFlag[]) => enqueue({ entity: "visit", value: { motherId, visit, flags } }),
   };

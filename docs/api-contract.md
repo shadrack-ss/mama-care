@@ -151,6 +151,7 @@ Template placeholders (Admin Messages): `{from_facility}`, `{code}`, `{mother}`,
 
 ## Change log
 
+- v1.2: schemas added for `GET /home/summary`, `GET /flags/:id`, `POST /flags/:id/acknowledge`, `POST /mothers/:id/observations`, `POST /mothers/:id/delivery`, `GET /mothers/:id/timeline`, `GET /devices/me`. `motherWire` now has required `code` and `dueStatus` (`ON_TRACK | DUE | OVERDUE`) and optional `delivered`; flags carry optional `id` and `status`; `sessionWire` has an optional `device` (a `PENDING` device may sign in but must receive `403` on data routes).
 - v1.1: schemas added for registration (`registerMotherRequest`, exactly two next of kin, guardian when under 18), duplicate check, and the admin routes listed above; `GET /admin/chains/:facilityId/:type` now path-style to match `PUT`.
 - v1: added access and device flow, registration and duplicates, flag detail and acknowledge, delivery, escalation ladder detail, sync centre, message log statuses, full admin console, family access, SSE and push; role matrix; open questions.
 - v0: initial list from the build plan (merged in #1 without a backend review).
