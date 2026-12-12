@@ -1,45 +1,24 @@
-# Build roadmap
+# Build status against the build plan
 
-Status key: **done** = scaffolded and compiling · **stub** = placeholder with a TODO · **todo** = not started.
+The plan (`docs/build-plan.pdf`) is authoritative for scope and order. Pitch: Sun 13 Dec 2026, 16:00 (Africa/Kampala). Cut order if M3 slips: HMIS export, duplicate queue, template editor, family access, reminder policy screen, device approval screen, Hb flag detail page. The demo path (M0 to M3 plus offline) is never cut.
 
-## Foundations
-| Item | Status | Notes |
-|------|--------|-------|
-| Monorepo, shared packages | done | npm workspaces |
-| Referral state machine (SDD 7.1) | done | unit-tested, domain-agnostic |
-| Risk engine incl. RISK-4 unresolved flag | done | thresholds **provisional** |
-| Prisma schema (13-table ERD + sync/security columns) | done | no migration generated yet |
-| Row-level security by `facility_id` | todo | SQL migration after `init`; sets role GUC per request |
-| Hash-chained audit log | done | verification job still todo |
-| Field-level encryption for referral payload | done | dev key only; secrets store needed |
+## M0 Foundations
+- [x] Monorepo (pnpm), Docker Compose, Postgres, Prisma schema, seed script
+- [x] Typed `data.ts`, `tsc --noEmit` passes (lib ES2021)
+- [x] PWA manifest and service worker shell (vite-plugin-pwa); icon is the Make favicon, **Mama Care logo not yet added**
+- [ ] Public HTTPS deploy with health check (blocked: hosting choice)
 
-## Server
-| Item | Status |
-|------|--------|
-| Referral create / acknowledge / close with row lock | done (no auth yet) |
-| Escalation worker (SKIP LOCKED, repeat cycle) | done, **sends nothing yet** |
-| Notification service (consent, channel, language, content limit) | todo |
-| SMS provider interface + inbound ack endpoint | todo (D1: gateway not selected) |
-| Web Push (VAPID) | todo |
-| Sync API (push outbox, pull by `sync_seq`) | todo |
-| Auth: device registration, refresh tokens, roles | todo |
-| Reminder scheduler + reminder policy | todo |
-| Duplicate detection queue (REG-12) | todo |
-| Facility dashboard queries, HMIS CSV export | todo |
+## M1 Access
+- [ ] Staff sign-in (argon2, JWT + httpOnly refresh), roles per facility from the server, device approval, 5-minute lock, audit on sign-in/view/change
+- Done so far: User/role/device tables, `staff_id`, argon2 hashing in seed, hash-chained audit service
 
-## PWA
-| Item | Status |
-|------|--------|
-| Passphrase unlock, wrapped data key, AES-GCM records | done (PBKDF2; Argon2id todo) |
-| Outbox + priority lane + unsent-referral banner | done (logic only, no UI flow) |
-| Persistent storage request | done |
-| Registration, ANC, delivery, PNC, MH screening screens | todo |
-| Referral create + acknowledge UI, `sms:` / `tel:` flows | todo |
-| Sync state indicators, conflict resolution UI | todo |
+## M2 Register and ANC · M3 Referral and escalation
+- Done so far: referral create/ack/close with row lock, escalation worker (FOR UPDATE SKIP LOCKED, L1..L4 at 15 s, repeat), state machine and RISK-4 unit tests
+- [ ] Wire Make screens to the API; SSE for live timers; notification rows; fake-clock ladder integration test
 
-## Blocked on external input
-D1 SMS gateway · D2 MoH facility list · D3 screening instrument · D4 MoH ANC/PNC schedules · D7 legal review.
-Hosting region is undecided until D7.
+## M4 Offline and push · M5 Reminders · M6 Admin console
+- Done so far: encrypted Dexie store and outbox logic in `apps/web/src/lib` (not yet wired to screens)
+- [ ] Everything else
 
-## SDD section 11 follow-up
-Update SRS to name the PWA as prototype client; redraw the component diagram; confirm the 15 s interval with clinicians.
+## Known gaps
+Referral endpoints still trust `actorId` from the body until M1 lands. The worker records fired steps but sends nothing until the notification service exists. Risk thresholds are provisional (SRS C7/D4). Synthetic data only (D7).

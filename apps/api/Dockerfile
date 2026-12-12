@@ -1,12 +1,12 @@
 FROM node:24-slim AS build
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
-COPY package.json package-lock.json tsconfig.base.json ./
-COPY packages ./packages
+RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/* && corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY packages/shared ./packages/shared
 COPY apps/api ./apps/api
-RUN npm ci --workspace @mama-care/api --include-workspace-root \
- && npm run build:packages \
- && npm run build -w @mama-care/api
+RUN pnpm install --frozen-lockfile --filter @mama-care/api... \
+ && pnpm --filter @mama-care/shared build \
+ && pnpm --filter @mama-care/api build
 
 FROM node:24-slim
 WORKDIR /app
@@ -14,4 +14,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -
 ENV NODE_ENV=production
 COPY --from=build /app /app
 USER node
-CMD ["node", "apps/api/dist/main.js"]
+WORKDIR /app/apps/api
+CMD ["node", "dist/main.js"]

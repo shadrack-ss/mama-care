@@ -104,6 +104,8 @@ model Facility {
 
 model User {
   id           String   @id @db.Uuid
+  /// Sign-in identifier alongside phone (build plan: staff ID or phone + passphrase).
+  staffId      String   @unique @map("staff_id")
   name         String
   /// Used to authenticate SMS acknowledgements; only registered numbers are accepted (SDD 7.1).
   phone        String?  @unique

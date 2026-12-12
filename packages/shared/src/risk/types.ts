@@ -1,4 +1,4 @@
-export type ResultStatus = 'RECORDED' | 'PENDING' | 'NOT_PERFORMED';
+import type { ResultStatus } from '../types';
 export type Severity = 'ELEVATED' | 'HIGH';
 
 /** A FINDING is an out-of-range value; UNRESOLVED is a missing required result (RISK-4). */

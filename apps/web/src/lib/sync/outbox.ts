@@ -1,4 +1,4 @@
-import type { EntryResult } from '@mama-care/domain';
+import type { EntryResult } from '@mama-care/shared';
 import { uuidv7 } from 'uuidv7';
 import { encryptRecord } from '../storage/crypto';
 import { db, type OutboxRow } from '../storage/db';

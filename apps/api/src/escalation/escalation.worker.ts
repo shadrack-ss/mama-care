@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
-import { DEFAULT_ESCALATION_CHAIN, DEFAULT_REPEAT_INTERVAL_SECONDS, dueAt } from '@mama-care/domain';
+import { DEFAULT_ESCALATION_CHAIN, DEFAULT_REPEAT_INTERVAL_SECONDS, dueAt } from '@mama-care/shared';
 import { uuidv7 } from 'uuidv7';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';

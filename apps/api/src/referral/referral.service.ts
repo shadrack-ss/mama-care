@@ -5,7 +5,7 @@ import {
   dueAt,
   transition,
   type ReferralState,
-} from '@mama-care/domain';
+} from '@mama-care/shared';
 import { randomInt } from 'node:crypto';
 import { uuidv7 } from 'uuidv7';
 import { AuditService } from '../audit/audit.service';

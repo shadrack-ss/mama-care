@@ -1,8 +1,8 @@
 {
-  "name": "@mama-care/domain",
+  "name": "@mama-care/shared",
   "version": "0.1.0",
   "private": true,
-  "description": "Domain-agnostic shared types and the referral state machine (SRS C4: no maternal fields here)",
+  "description": "Types, zod schemas, referral state machine and risk rules shared by the phone and the server (SRS C4: engine has no maternal fields)",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
@@ -13,7 +13,9 @@
       "require": "./dist/index.js"
     }
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsup src/index.ts --format esm,cjs --dts --clean",
     "test": "vitest run",
@@ -23,5 +25,8 @@
     "tsup": "^8.3.5",
     "typescript": "^5.6.3",
     "vitest": "^2.1.8"
+  },
+  "dependencies": {
+    "zod": "^3.24.1"
   }
 }

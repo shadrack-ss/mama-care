@@ -6,35 +6,36 @@ Software Design Document and the System Diagrams.
 
 > **Synthetic data only.** Real mothers' records must wait for the Data Protection and Privacy Act
 > review (SRS D7) and signed-off consent wording. All clinical thresholds in
-> `packages/risk-engine/src/default-rules.ts` are **provisional** placeholders pending review by a
+> `packages/shared/src/risk/default-rules.ts` are **provisional** placeholders pending review by a
 > clinical advisor against MoH guidance (SRS C7, D4).
 
 ## Layout
 
+pnpm monorepo, three packages (see `docs/build-plan.pdf` for the milestone plan).
+
 | Path | What |
 |------|------|
-| `apps/pwa` | Clinician PWA: React + TypeScript, Dexie (IndexedDB) store encrypted with WebCrypto AES-GCM, outbox, service worker |
-| `apps/api` | NestJS modular monolith + Prisma/PostgreSQL. Two entrypoints: API (`main.ts`) and escalation worker (`worker.ts`) |
-| `packages/domain` | Domain-agnostic referral state machine, escalation ladder, sync types (SRS C4: no maternal fields) |
-| `packages/risk-engine` | Rule package shared by phone and server; returns flags only, never blocks a workflow (RISK-8) |
-| `docs/` | Architecture notes and the build roadmap against the SRS |
+| `apps/web` | React 19 + Vite + Tailwind 4 PWA and the `/admin` console. Extends the Figma Make screens (`src/App.tsx`, `src/data.ts`). `src/lib` holds the encrypted Dexie store and outbox |
+| `apps/api` | NestJS + Prisma/PostgreSQL. Entrypoints: API (`main.ts`) and escalation worker (`worker.ts`). `prisma/seed.ts` is the demo reset |
+| `packages/shared` | zod schemas and types used by both, the domain-agnostic referral state machine and the risk rule package |
 
 ## Getting started
 
 ```bash
-npm install
-npm run build:packages
+pnpm install
+pnpm build:shared
 cp apps/api/.env.example apps/api/.env
-npm run db:up
-npm run db:migrate -- --name init
-npm run dev:api        # http://localhost:3000/health
-npm run dev:worker     # escalation worker (separate process)
-npm run dev:pwa        # http://localhost:5173
+pnpm db:up                 # Postgres on localhost:5434
+pnpm db:migrate
+pnpm db:seed               # 5 facilities, 6 staff accounts, 38 synthetic mothers
+pnpm dev:api               # http://localhost:3000/health
+pnpm dev:worker            # escalation worker (separate process)
+pnpm dev:web               # http://localhost:5173
 ```
 
 ```bash
-npm test               # domain + risk-engine unit tests
-npm run typecheck
+pnpm test
+pnpm typecheck
 ```
 
 ## Key design decisions (from the SDD)

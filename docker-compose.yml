@@ -24,7 +24,7 @@ services:
 
   worker:
     build: { context: ., dockerfile: apps/api/Dockerfile }
-    command: ["node", "apps/api/dist/worker.js"]
+    command: ["node", "dist/worker.js"]
     env_file: apps/api/.env.example
     environment:
       DATABASE_URL: postgresql://mamacare:mamacare@postgres:5432/mamacare?schema=public
