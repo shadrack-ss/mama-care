@@ -47,7 +47,10 @@ export function useReferralAlerts(referrals: ReferralDto[], facilityId: string, 
       fresh.forEach((f) => void show(f.text));
     }
     // Clear alerts for referrals that are no longer open.
-    setAlerts((a) => a.filter((x) => referrals.some((r) => x.key.startsWith(r.id) && isOpen(r))));
+    setAlerts((a) => {
+      const next = a.filter((x) => referrals.some((r) => x.key.startsWith(r.id) && isOpen(r)));
+      return next.length === a.length ? a : next; // same state, no re-render loop
+    });
   }, [referrals, facilityId, enabled]);
 
   return alerts;

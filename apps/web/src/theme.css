@@ -164,3 +164,10 @@ details.more { margin-top: 8px; } details.more > summary { cursor: pointer; min-
 
 .handover h3, .payload-head strong { font-weight: 800; }
 .ref-form { padding-bottom: 8px; }
+
+.demo-accounts { margin-top: 12px; }
+.demo-accounts > strong { display: block; font-size: 12px; color: var(--sub); margin-bottom: 8px; }
+.demo-tap { display: flex !important; justify-content: space-between; align-items: center; gap: 10px; background: #fff; border: 1px solid var(--line) !important; border-radius: 14px; padding: 12px 14px !important; margin-bottom: 8px; min-height: 56px !important; color: var(--ink) !important; }
+.demo-tap b { display: block; font-size: 14px; } .demo-tap small { display: block; font-size: 12px; font-weight: 500; color: var(--sub); }
+.demo-tap i { font-style: normal; font-weight: 800; font-size: 12px; color: #fff; background: var(--blue); border-radius: 99px; padding: 6px 12px; } .demo-tap:disabled { opacity: .6; }
+.note code { background: #0000000d; padding: 1px 5px; border-radius: 4px; font-size: 12px; }

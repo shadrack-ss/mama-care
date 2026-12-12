@@ -2,6 +2,10 @@ import { useState } from "react";
 import { Button } from "../components/ui";
 import { useApp } from "../state/app";
 
+/** One-tap demo sign-in for reviewers. Build with VITE_DEMO_LOGIN=false before any real data is used. */
+const DEMO_LOGIN = import.meta.env.VITE_DEMO_LOGIN !== "false";
+const DEMO_PASSPHRASE = "mamacare-demo";
+
 const DEMO = [
   ["KAM-001", "Prossy, nurse at Kamwokya HC III (sender)"],
   ["NAK-001", "Dr. Okello, Nakasero HC IV (receiving desk)"],
@@ -26,7 +30,7 @@ export function SignIn() {
   const [passphrase, setPassphrase] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [demo, setDemo] = useState(false);
+  const [demoBusy, setDemoBusy] = useState("");
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -34,6 +38,13 @@ export function SignIn() {
     try { await signIn(identifier.trim(), passphrase); }
     catch (err) { setError((err as Error).message); }
     finally { setBusy(false); }
+  }
+
+  async function demoSignIn(id: string) {
+    setError(""); setDemoBusy(id);
+    try { await signIn(id, DEMO_PASSPHRASE); }
+    catch (err) { setError((err as Error).message); }
+    finally { setDemoBusy(""); }
   }
 
   return (
@@ -52,12 +63,18 @@ export function SignIn() {
         <p className="hint">Forgot your passphrase? Ask your facility administrator.</p>
       </form>
       <p className="note note--blue">Your role and facility are assigned by your administrator. You do not choose them here.</p>
-      <button type="button" className="demo-toggle" onClick={() => setDemo(!demo)}>Demo accounts</button>
-      {demo && (
+      {!window.isSecureContext && (
+        <p className="note note--amber" role="alert">
+          This page is not on HTTPS, so on-phone encryption is unavailable and sign-in will fail. Open the https:// address instead (run <code>pnpm dev:web:lan</code> and accept the certificate warning once).
+        </p>
+      )}
+      {DEMO_LOGIN && (
         <div className="demo-accounts">
-          <strong>Synthetic data only</strong>
+          <strong>Tap to sign in · synthetic demo data</strong>
           {DEMO.map(([id, label]) => (
-            <button key={id} type="button" onClick={() => { setIdentifier(id); setPassphrase("mamacare-demo"); }}>{id}: {label}</button>
+            <button key={id} type="button" className="demo-tap" disabled={!!demoBusy} onClick={() => void demoSignIn(id)}>
+              <span><b>{id}</b><small>{label}</small></span><i>{demoBusy === id ? "Signing in…" : "Tap"}</i>
+            </button>
           ))}
         </div>
       )}

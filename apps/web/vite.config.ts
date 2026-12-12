@@ -2,6 +2,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
 import { defineConfig } from 'vite';
+import basicSsl from '@vitejs/plugin-basic-ssl';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
@@ -12,6 +13,9 @@ export default defineConfig({
     proxy: { '/api': { target: 'http://localhost:3000', rewrite: (p) => p.replace(/^\/api/, '') } },
   },
   plugins: [
+    // HTTPS=1 serves a self-signed certificate so phones on the network get a secure context.
+    // Without it, WebCrypto (the on-phone encryption) is unavailable over plain http://<ip>.
+    ...(process.env.HTTPS ? [basicSsl()] : []),
     react(),
     tailwindcss(),
     VitePWA({

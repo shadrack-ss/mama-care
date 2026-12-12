@@ -219,6 +219,9 @@ function NextOfKinView({ mother, referral, sharing, language, standalone, onBack
   </section>;
 }
 
+const NO_REFERRALS: ReferralDto[] = [];
+const NO_MOTHERS: MotherDto[] = [];
+
 function App() {
   const { session, membership, key, locked, offline, signOut, needsFacility, devicePending } = useApp();
   const sync = useSync();
@@ -253,8 +256,8 @@ function App() {
   useEffect(() => { if (key && refQ.data) void saveCache(key, "referrals", refQ.data); }, [key, refQ.data]);
   const msgQ = useQuery({ queryKey: ["messages", selectedMotherId], queryFn: () => api.listMessages(selectedMotherId), enabled: signedIn && !offline && screen === "sms", refetchInterval: 2000 });
 
-  const mothers: MotherDto[] = motherQ.data ?? cache.mothers ?? [];
-  const serverRefs: ReferralDto[] = refQ.data ?? cache.referrals ?? [];
+  const mothers: MotherDto[] = motherQ.data ?? cache.mothers ?? NO_MOTHERS;
+  const serverRefs: ReferralDto[] = refQ.data ?? cache.referrals ?? NO_REFERRALS;
   const pending: ReferralDto[] = (pendQ.data ?? []).filter((p) => !serverRefs.some((s) => s.id === p.id))
     .map((p) => { const m = mothers.find((x) => x.id === p.motherId); return m ? { ...p, motherName: m.name, motherAge: m.age } : p; });
   const referrals = useMemo(() => [...pending, ...serverRefs], [pending, serverRefs]);
