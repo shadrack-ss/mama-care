@@ -1,13 +1,15 @@
 import type { HomeSummaryWire } from "@mama-care/shared";
+import { useState } from "react";
 import { Button } from "../components/ui";
 
 /** Home with due, overdue, flagged and unsent (Figma E8). Counts come from the server; "unsent" is this phone's outbox. */
-export function Home({ summary, unsent, name, facility, role, offline, onRegister, onOpenMother, onOpenReferral, onFilter }: {
+export function Home({ summary, unsent, name, facility, role, offline, onRegister, onOpenMother, onOpenReferral, onFilter, onSearch }: {
   summary?: HomeSummaryWire; unsent: number; name: string; facility: string; role: string; offline: boolean;
-  onRegister: () => void; onOpenMother: (id: string) => void; onOpenReferral: () => void; onFilter: (f: "due" | "overdue" | "flagged" | "unsent") => void;
+  onRegister: () => void; onOpenMother: (id: string) => void; onOpenReferral: () => void; onFilter: (f: "due" | "overdue" | "flagged" | "unsent") => void; onSearch: (q: string) => void;
 }) {
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  const [q, setQ] = useState("");
   const c = summary?.counts;
   const tiles: [string, number | string, "due" | "overdue" | "flagged" | "unsent", string][] = [
     ["Due today", c?.dueToday ?? "…", "due", ""],
@@ -17,6 +19,11 @@ export function Home({ summary, unsent, name, facility, role, offline, onRegiste
   ];
   return (
     <section>
+      <form className="search-bar home-search" role="search" onSubmit={(e) => { e.preventDefault(); onSearch(q.trim()); }}>
+        <span className="search-ico" aria-hidden="true">⌕</span>
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search mothers" placeholder="Search name, ID, village or phone" autoComplete="off" />
+        <button type="submit" className="search-go">Search</button>
+      </form>
       {offline && <p className="muted" style={{ marginBottom: 10 }}>Offline: counts are from the last sync.</p>}
       <div className="home-tiles" aria-label="Overview">
         {tiles.map(([label, v, f, cls]) => (

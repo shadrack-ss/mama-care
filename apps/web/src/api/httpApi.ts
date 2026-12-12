@@ -76,6 +76,7 @@ export function httpWireApi(baseUrl: string): WireApi {
     recordObservation: (motherId, req) => post("POST /mothers/:id/observations", `/mothers/${e(motherId)}/observations`, req),
     recordDelivery: (motherId, req) => post("POST /mothers/:id/delivery", `/mothers/${e(motherId)}/delivery`, req),
     timeline: (motherId) => call("GET /mothers/:id/timeline", `/mothers/${e(motherId)}/timeline`),
+    familyDemoAccounts: () => call("GET /family/demo-accounts", "/family/demo-accounts"),
     familyRequestCode: (req) => post("POST /family/request-code", "/family/request-code", req),
     familyVerify: async (req) => {
       const r = await post<Awaited<ReturnType<WireApi["familyVerify"]>>>("POST /family/verify", "/family/verify", req);

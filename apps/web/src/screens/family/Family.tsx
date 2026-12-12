@@ -7,10 +7,12 @@ import { Button } from "../../components/ui";
 
 export interface FamilySession { role: "MOTHER" | "KIN"; viewerName: string }
 
+/** Shown until the server lists everyone (and if it lists no one, as a real server does). */
 const DEMO_FAMILY = [
-  ["+256 700 000 013", "Nakato Harriet (the mother)"],
-  ["+256 780 000 013", "Moses Nakato (her next of kin)"],
+  { phone: "+256 700 000 013", name: "Nakato Harriet", role: "MOTHER", relation: "Mother · Bukoto" },
+  { phone: "+256 780 000 013", name: "Moses Nakato", role: "KIN", relation: "Next of kin of Nakato Harriet" },
 ] as const;
+const SHOW = 6;
 
 /** Family access sign-in (Figma E1): a phone number and an SMS code, no passphrase. */
 export function FamilySignIn({ onSignedIn, onStaff }: { onSignedIn: (s: FamilySession) => void; onStaff: () => void }) {
@@ -19,6 +21,14 @@ export function FamilySignIn({ onSignedIn, onStaff }: { onSignedIn: (s: FamilySe
   const [sent, setSent] = useState<{ demoCode?: string } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [who, setWho] = useState("");
+  const [showAll, setShowAll] = useState(false);
+  const accountsQ = useQuery({ queryKey: ["family-demo-accounts"], queryFn: () => api.familyDemoAccounts(), staleTime: 60_000, retry: false });
+  const accounts = accountsQ.data?.length ? accountsQ.data : DEMO_FAMILY;
+  const needle = who.trim().toLowerCase();
+  const nd = needle.replace(/\D/g, "").replace(/^0/, ""); // "0780 000 013" finds +256 780 000 013
+  const found = accounts.filter((a) => !needle || `${a.name} ${a.relation} ${a.phone}`.toLowerCase().includes(needle) || (nd.length >= 3 && a.phone.replace(/\D/g, "").includes(nd)));
+  const listed = showAll || needle ? found : found.slice(0, SHOW);
 
   async function request(p: string) {
     setError(""); setBusy(true);
@@ -70,12 +80,19 @@ export function FamilySignIn({ onSignedIn, onStaff }: { onSignedIn: (s: FamilySe
       <p className="note note--blue">You can only see your own pregnancy, or the mother you were named next of kin for. Staff sign in on the staff screen.</p>
       <button type="button" className="demo-toggle" onClick={onStaff}>Staff sign in</button>
       <div className="demo-accounts">
-        <strong>Tap to sign in</strong>
-        {DEMO_FAMILY.map(([p, label]) => (
-          <button key={p} type="button" className="demo-tap" disabled={busy} onClick={() => void demo(p)}>
-            <span><b>{label}</b><small>{p}</small></span><i>Tap</i>
+        <strong>Tap to sign in · {accounts.length} demo accounts</strong>
+        {accounts.length > SHOW && (
+          <input type="search" value={who} onChange={(e) => setWho(e.target.value)} placeholder="Find a mother or next of kin" aria-label="Find a demo account" autoComplete="off" style={{ margin: "6px 0 8px" }} />
+        )}
+        {listed.map((a) => (
+          <button key={`${a.role}-${a.phone}`} type="button" className="demo-tap" disabled={busy} onClick={() => void demo(a.phone)}>
+            <span><b>{a.name} <em className={`who who--${a.role.toLowerCase()}`}>{a.role === "MOTHER" ? "Mother" : "Next of kin"}</em></b><small>{a.relation} · {a.phone}</small></span><i>Tap</i>
           </button>
         ))}
+        {needle && found.length === 0 && <p className="hint">No one matches.</p>}
+        {!needle && !showAll && found.length > SHOW && (
+          <button type="button" className="demo-toggle" onClick={() => setShowAll(true)}>Show all {found.length}</button>
+        )}
       </div>
     </section>
   );

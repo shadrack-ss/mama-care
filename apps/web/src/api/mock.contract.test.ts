@@ -270,6 +270,17 @@ describe("home, flags, delivery, timeline and device routes match the wire contr
 });
 
 describe("family access (mother and next of kin) matches the wire contract", () => {
+  it("lists every demo mother and next of kin, and each listed number can sign in", async () => {
+    const list = await api.familyDemoAccounts();
+    assertContract("GET /family/demo-accounts", "response", list);
+    expect(list.some((a) => a.role === "MOTHER")).toBe(true);
+    expect(list.some((a) => a.role === "KIN")).toBe(true);
+    for (const a of list.slice(0, 6)) {
+      const r = await api.familyRequestCode({ phone: a.phone });
+      expect(r.demoCode, a.phone).toBeTruthy();
+    }
+  });
+
   const motherPhone = "+256 700 000 013"; // Nakato Harriet
   const kinPhone = "+256 780 000 013";
   const signIn = async (phone: string) => {

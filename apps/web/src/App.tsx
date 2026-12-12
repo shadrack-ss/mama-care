@@ -235,6 +235,7 @@ function App() {
   const [selectedReferralId, setSelectedReferralId] = useState<string>("");
   const [selectedFlagId, setSelectedFlagId] = useState<string>("");
   const [filter, setFilter] = useState<MotherFilter>("all");
+  const [searchSeed, setSearchSeed] = useState("");
   const [notifDone, setNotifDone] = useState(true);
   const [language, setLanguage] = useState("English");
   const [feedback, setFeedback] = useState<{ id: number; motherId: string; date: string; checks: string[]; moodScore: number; notes: string }[]>([]);
@@ -316,21 +317,22 @@ function App() {
   if (!selectedMother) return <div className="app"><main className="main"><p className="muted">{offline ? "Offline: no cached mothers on this phone yet." : "Loading…"}</p></main></div>;
 
   return (
-    <div className="app">
+    <div className="app app--staff">
+      <div className="shell-body">
       <NotYetSentBanner pending={pending} />
       {screen !== "referrals" && screen !== "referralDetail" && <AlertBar alerts={alerts} onOpen={() => setScreen("referrals")} />}
       <AppBar {...barMeta} offline={offline} unsent={pending.length} onBack={barMeta.back ? () => setScreen(barMeta.back!) : undefined} />
 
-      <main className="main">
+      <main className={`main main--${screen}`}>
         {screen === "home" && (
           <Home summary={homeQ.data} unsent={pending.length} name={session.user.name.replace(/^(Dr|Sr)\.\s*/, "").split(" ")[0]!} facility={membership.facilityName}
             role={role === "CLINICAL" ? "Receiving clinician" : "Clinician"} offline={offline}
             onRegister={() => setScreen("register")} onOpenMother={openMother}
             onOpenReferral={() => { const r = referrals.find((x) => x.fromFacilityId === facilityId && isOpenRef(x)); if (r) { setSelectedReferralId(r.id); setScreen("tracker"); } }}
-            onFilter={(f) => { setFilter(f); setScreen("mothers"); }} />
+            onFilter={(f) => { setFilter(f); setSearchSeed(""); setScreen("mothers"); }} onSearch={(q) => { setFilter("all"); setSearchSeed(q); setScreen("mothers"); }} />
         )}
 
-        {screen === "mothers" && <MothersList key={filter} initial={filter} mothers={mothers} unsentMotherIds={new Set(pending.map((p) => p.motherId))} onOpen={openMother} onRegister={() => setScreen("register")} />}
+        {screen === "mothers" && <MothersList key={`${filter}|${searchSeed}`} initial={filter} initialQuery={searchSeed} mothers={mothers} unsentMotherIds={new Set(pending.map((p) => p.motherId))} onOpen={openMother} onRegister={() => setScreen("register")} />}
         {screen === "flag" && flagQ.data && (
           <FlagDetail flag={flagQ.data} offline={offline} onBack={() => setScreen("profile")}
             onAcknowledge={async () => { await sync.acknowledgeFlag(flagQ.data!.id); await qc.invalidateQueries(); }}
@@ -383,8 +385,10 @@ function App() {
         {screen === "kin" && <NextOfKinView mother={selectedMother} referral={referrals.find((r) => r.motherId === selectedMother.id)} sharing={kinSharing[selectedMother.id] ?? { referral: true, facility: true, urgency: true, instructions: true, reminders: true }} language={language} standalone={false} onBack={() => setScreen("profile")} />}
         {screen === "settings" && <Settings language={language} setLanguage={setLanguage} pendingCount={pending.length} onSyncNow={() => void sync.syncNow()} onInbox={() => setScreen("inbox")} inboxCount={feedback.length} onSignOut={signOut} nameOf={(id) => mothers.find((m) => m.id === id)?.name ?? "Mother"} />}
       </main>
+      </div>
 
       <nav className="bottom-nav" aria-label="Main navigation">
+        <div className="nav-brand" aria-hidden="true"><strong>Mama Care</strong><small>{membership.facilityName}</small></div>
         {nav.map((item) => <button key={item.screen} className={screen === item.screen ? "active" : ""} onClick={() => setScreen(item.screen)}>
           <span aria-hidden="true">{item.icon}</span>{item.label}
         </button>)}

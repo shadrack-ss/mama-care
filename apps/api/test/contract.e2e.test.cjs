@@ -294,6 +294,17 @@ test('contract: family access (mother and next of kin)', async (t) => {
   const KIN_PHONE = '0780 000 013';
   const wrong = (c) => (c === '000000' ? '111111' : '000000');
 
+  // Demo accounts: public, listed only because FAMILY_DEMO_CODES=true here, and every one can sign in.
+  const demo = await call('GET', '/family/demo-accounts');
+  assert.equal(demo.status, 200, JSON.stringify(demo.body));
+  assertContract('GET /family/demo-accounts', 'response', demo.body);
+  assert.ok(demo.body.some((a) => a.role === 'MOTHER') && demo.body.some((a) => a.role === 'KIN'));
+  const own = (p) => ['700000013', '780000013', '770001001'].some((d) => p.replace(/\D/g, '').endsWith(d)); // used by the checks below
+  for (const a of demo.body.filter((x) => !own(x.phone)).slice(0, 5)) {
+    const r = await call('POST', '/family/request-code', undefined, { phone: a.phone });
+    assert.ok(r.body.demoCode, `${a.role} ${a.phone} can sign in`);
+  }
+
   async function signIn(phone, role) {
     const req = { phone };
     assertContract('POST /family/request-code', 'request', req);

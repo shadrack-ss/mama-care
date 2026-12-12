@@ -127,6 +127,7 @@ All **(schema)**. Sign-in is a phone number and a 6-digit SMS code; there is no 
 
 | Route | Notes | Priority |
 |---|---|---|
+| `GET /family/demo-accounts` **(schema)** | Public, **demo environments only** (`FAMILY_DEMO_CODES=true`): `[{ phone, name, role, relation }]` for every mother and next of kin who can sign in, so reviewers tap a person. A real server returns `[]` | demo |
 | `POST /family/request-code` **(schema)** | `{ phone }`. Always answers `{ ok: true }`, so callers cannot learn which numbers exist. Demo environments with no SMS gateway also return `demoCode`; a real server never does | demo |
 | `POST /family/verify` **(schema)** | `{ phone, code }` returns `{ accessToken, role, viewerName }` | demo |
 | `GET /family/me` **(schema)** | The viewer's own `familyViewWire`: for the mother, her pregnancy, next visit, ANC history in plain terms (`contacts`), referral with a server-written `plainReason` and stage `times`, `clinic`, `kinName`, `sharing`, and messages. For a next of kin, **only what the mother shared**: no history, no `plainReason`, no `times`, no `sharing`, and never a clinical reason | demo |
