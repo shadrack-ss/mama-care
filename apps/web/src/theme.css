@@ -277,3 +277,54 @@ details.more { margin-top: 8px; } details.more > summary { cursor: pointer; min-
 .search-go { border: 0; background: var(--blue); color: #fff; font-weight: 700; font-size: 13px; min-height: 36px; padding: 0 14px; border-radius: 10px; margin-right: 7px; cursor: pointer; }
 .who { font-style: normal; font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 99px; margin-left: 4px; vertical-align: middle; }
 .who--mother { background: var(--rose); color: var(--rose-ink); } .who--kin { background: var(--blue-tint); color: var(--blue-ink); }
+
+/* ---------- Responsive admin console ----------
+   Desktop keeps the sidebar (index.css). Tablets and phones get a top bar with scrolling tabs,
+   stacked panels and horizontally scrollable tables, so nothing is cut off. */
+.admin-main { max-width: 1480px; }
+.grid-scroll, .admin-main .grid { max-width: 100%; }
+
+@media (max-width: 900px) {
+  .admin { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; align-content: start; overflow-x: clip; }
+  .admin-side {
+    position: sticky; top: 0; z-index: 20; height: auto; align-content: flex-start; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 14px;
+  }
+  .admin-brand { flex: none; } .admin-logo { width: 32px; height: 32px; font-size: 12px; } .admin-brand strong { font-size: 15px; }
+  .admin-user { order: 2; margin-left: auto; flex-direction: row; align-items: center; gap: 10px; padding: 6px 10px; background: transparent; }
+  .admin-user small { display: none; } .admin-user button { margin: 0; padding: 5px 10px; }
+  .admin-side nav {
+    order: 3; flex: 1 0 100%; min-width: 0; contain: inline-size; flex-direction: row; gap: 4px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding-bottom: 2px;
+  }
+  .admin-side nav::-webkit-scrollbar { display: none; }
+  .admin-side nav button { flex: none; white-space: nowrap; min-height: 38px; padding: 8px 12px; font-size: 13px; }
+  .admin-main { padding: 20px 18px 40px; }
+  .admin-main h1 { font-size: 24px; }
+  .kpis { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .tile strong { font-size: 32px; }
+  .admin-main .grid { display: block; overflow-x: auto; white-space: nowrap; -webkit-overflow-scrolling: touch; }
+  .admin-main .grid thead, .admin-main .grid tbody { display: table; width: 100%; min-width: 640px; }
+}
+
+@media (max-width: 640px) {
+  .admin-main { padding: 16px 12px 36px; }
+  .admin-user strong { display: none; }
+  .admin-head { flex-direction: column; align-items: stretch; gap: 10px; }
+  .admin-actions { flex-wrap: wrap; } .admin-actions .btn { flex: 1; }
+  .kpis { grid-template-columns: 1fr 1fr; }
+  .tile { padding: 12px; } .tile strong { font-size: 28px; }
+  .panel { padding: 14px; }
+  .esc-row { grid-template-columns: 1fr auto; gap: 6px 10px; }
+  .esc-row .chip { grid-column: 1; justify-self: start; } .esc-time { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+  .filters { flex-direction: column; gap: 8px; } .filters input, .filters select { width: 100%; min-width: 0; }
+  .invite { grid-template-columns: 1fr; }
+  .pills { gap: 6px; } .pill { padding: 8px 12px; font-size: 13px; }
+  .level { grid-template-columns: 40px 1fr; gap: 10px; }
+  .level-no { width: 40px; }
+  .level .channels, .level .offset { grid-column: 2; }
+  .level .channels { flex-wrap: wrap; }
+  .chain-grid, .dash-grid { gap: 12px; }
+  .toggle-row { align-items: flex-start; }
+}
+
+@media (max-width: 380px) { .kpis { grid-template-columns: 1fr; } }
+@media (min-width: 641px) and (max-width: 900px) { .kpis { grid-template-columns: repeat(3, 1fr); } .invite { grid-template-columns: repeat(2, 1fr); } }
