@@ -32,6 +32,9 @@ export const ruleFlagWire = z.object({
 
 export const deviceStatusWire = z.enum(['PENDING', 'APPROVED', 'REVOKED']);
 
+export const emptyBody = z.object({}).strict();
+export const okResponse = z.object({ ok: z.literal(true) });
+
 export const sessionWire = z.object({
   user: z.object({ id: z.string(), staffId: z.string(), name: z.string() }),
   memberships: z.array(z.object({ facilityId: id, facilityName: z.string(), role: roleWire })).min(1),
@@ -39,30 +42,40 @@ export const sessionWire = z.object({
   device: z.object({ code: z.string(), label: z.string(), status: deviceStatusWire, requestedAt: iso }).optional(),
 });
 
-export const visitWire = z.object({ bp: z.string(), weight: z.string(), hb: z.string(), date: z.string() });
+export const resultStatusWire = z.enum(['RECORDED', 'PENDING', 'NOT_PERFORMED']);
 
-/** What the mothers list and profile screens render. */
+/**
+ * Shaped like the database, not like a screen: structured observations, nullable optional
+ * columns, and the DB risk enum. The web adapter does the display formatting ("124/78",
+ * "Not performed", Low/Watch/Urgent). `code` is a human-readable column the backend must add.
+ */
 export const motherWire = z.object({
   id,
-  /** Human-readable code, for example M-0231. */
+  /** Human-readable code, for example M-0231. Needs a `code` column (O4: sequence scope). */
   code: z.string(),
   /** Drives the Due and Overdue chips and filters on the mothers list. */
   dueStatus: z.enum(['ON_TRACK', 'DUE', 'OVERDUE']),
   name: z.string(),
   age: z.number().int(),
   gravida: z.number().int(),
+  /** Count of completed ANC contacts. */
   anc: z.number().int(),
-  edd: z.string(),
+  /** Estimated date of delivery, ISO date. */
+  edd: z.string().date(),
   village: z.string(),
-  risk: z.enum(['low', 'medium', 'high']),
-  bloodGroup: z.string(),
-  kin: z.string(),
-  phone: z.string(),
-  latestBp: z.string(),
-  /** Free text such as "11.9 g/dL" or "Not performed"; "Not performed" drives the unresolved-Hb styling. */
-  latestHb: z.string(),
+  /** Same values as the database RiskLevel enum. */
+  risk: z.enum(['NONE', 'ELEVATED', 'HIGH']),
+  bloodGroup: z.string().nullable(),
+  phone: z.string().nullable(),
+  /** Name of the first next of kin, if any. */
+  kin: z.string().nullable(),
+  latestBp: z.object({ systolic: z.number().int(), diastolic: z.number().int() }).nullable(),
+  /** A missing result is a status, never a blank (RISK-4): NOT_PERFORMED and PENDING have a null value. */
+  latestHb: z.object({ value: z.number().nullable(), status: resultStatusWire }).nullable(),
+  latestWeightKg: z.number().nullable(),
+  lastContactAt: iso.nullable(),
+  /** Open and acknowledged flags only. */
   flags: z.array(ruleFlagWire),
-  visit: visitWire.optional(),
   delivered: z.object({ at: iso, mode: z.string() }).optional(),
 });
 
@@ -115,7 +128,8 @@ export const registerMotherRequest = z
     phone: z.string().min(7).optional(),
     languageCode: languageWire,
     lmp: z.string().date().optional(),
-    edd: z.string().date(),
+    /** If given, the server keeps it; otherwise it computes LMP + 280 days (decision O2). */
+    edd: z.string().date().optional(),
     gravida: z.number().int().min(1),
     parity: z.number().int().min(0),
     bloodGroup: z.string().optional(),
@@ -136,7 +150,8 @@ export const registerMotherRequest = z
     guardian: z.object({ name: z.string().min(1), phone: z.string().min(7), relationship: z.string().min(1) }).optional(),
     clientTime: iso,
   })
-  .refine((m) => m.dateOfBirth || m.estimatedAge, { message: 'dateOfBirth or estimatedAge is required' });
+  .refine((m) => m.dateOfBirth || m.estimatedAge, { message: 'dateOfBirth or estimatedAge is required' })
+  .refine((m) => m.edd || m.lmp, { message: 'edd or lmp is required' });
 
 export const duplicateCheckRequest = z.object({
   name: z.string().min(1),
@@ -260,6 +275,8 @@ export const chainWire = z.object({
         level: z.number().int().min(1),
         label: z.string().min(1),
         place: z.string(),
+        /** Who the worker notifies at this level (user ids). A level without recipients alerts nobody. */
+        userIds: z.array(z.string()),
         channels: z.array(z.enum(['PUSH', 'SMS', 'CALL'])).min(1),
         offsetSeconds: z.number().int().min(0),
       }),
@@ -286,26 +303,76 @@ export const createReferralRequest = z.object({
   createdAt: iso,
 });
 
-export const loginRequest = z.object({ identifier: z.string().min(3), passphrase: z.string().min(8) });
-export const acknowledgeRequest = z.object({ actorName: z.string().min(1) });
-export const closeRequest = z.object({ reason: z.string().min(1) });
-export const saveVisitRequest = z.object({ visit: visitWire, flags: z.array(ruleFlagWire) });
+export const loginRequest = z.object({
+  identifier: z.string().min(3),
+  passphrase: z.string().min(8),
+  deviceId: z.string().optional(),
+});
+/** The access token authenticates every later call; roles are checked from it on the server. */
+export const loginResponse = z.object({ accessToken: z.string().min(1), session: sessionWire });
+
+/** The server takes the acting user from the session. Clients never say who they are. */
+export const acknowledgeRequest = emptyBody;
+
+export const closeRequest = z
+  .object({
+    /** Picks the end state (CLOSED, CLOSED_NOT_ARRIVED, CLOSED_UNACKNOWLEDGED). */
+    outcome: z.enum(['CLOSED', 'CLOSED_NOT_ARRIVED', 'CLOSED_UNACKNOWLEDGED']),
+    result: z.string().min(1).optional(),
+    note: z.string().optional(),
+  })
+  .refine((c) => c.outcome !== 'CLOSED' || !!c.result, { message: 'result is required when outcome is CLOSED' });
+
+export const observationInput = z
+  .object({
+    code: z.enum(['BP_SYSTOLIC', 'BP_DIASTOLIC', 'HB', 'WEIGHT_KG']),
+    value: z.number().optional(),
+    unit: z.string().optional(),
+    /** A blank result cannot exist (RISK-4). */
+    resultStatus: resultStatusWire,
+  })
+  .refine((o) => o.resultStatus !== 'RECORDED' || o.value !== undefined, { message: 'a RECORDED result needs a value' });
+
+/**
+ * An ANC contact is observations only. The server re-runs the risk rules and is the authority
+ * on flags, so the request is strict: a client-sent `flags` field is rejected, not ignored.
+ */
+export const recordContactRequest = z
+  .object({ id, idemKey: z.string().min(8), observations: z.array(observationInput).min(1), clientTime: iso })
+  .strict();
+
+export const referralStreamEvent = z.object({
+  id,
+  state: referralStateWire,
+  level: z.number().int().nullable(),
+  cycle: z.number().int(),
+  nextDueAt: iso.nullable(),
+  acknowledgedBy: z.string().optional(),
+});
+
+/** Every non-2xx response has this body. Nest needs a global exception filter to produce it. */
+export const errorResponse = z.object({
+  error: z.object({ code: z.string(), message: z.string(), issues: z.array(z.object({ path: z.string(), message: z.string() })).optional() }),
+});
 
 /** Every route the web calls today, with its request and response schema. */
 export const ROUTES = {
-  'POST /auth/login': { request: loginRequest, response: sessionWire },
+  'POST /auth/login': { request: loginRequest, response: loginResponse },
+  'POST /auth/logout': { response: okResponse },
+  'GET /me': { response: sessionWire },
   'GET /mothers': { response: z.array(motherWire) },
   'GET /referrals': { response: z.array(referralWire) },
   'POST /referrals': { request: createReferralRequest, response: referralWire },
+  'GET /referrals/:id': { response: referralWire },
   'POST /referrals/:id/acknowledge': { request: acknowledgeRequest, response: referralWire },
   'POST /referrals/:id/arrive': { response: referralWire },
   'POST /referrals/:id/close': { request: closeRequest, response: referralWire },
-  'POST /mothers/:id/visits': { request: saveVisitRequest, response: motherWire },
+  'POST /mothers/:id/visits': { request: recordContactRequest, response: motherWire },
   'GET /mothers/:id/messages': { response: z.array(messageWire) },
   'POST /mothers': { request: registerMotherRequest, response: motherWire },
   'GET /home/summary': { response: homeSummaryWire },
   'GET /flags/:id': { response: flagDetailWire },
-  'POST /flags/:id/acknowledge': { response: flagDetailWire },
+  'POST /flags/:id/acknowledge': { request: emptyBody, response: flagDetailWire },
   'POST /mothers/:id/observations': { request: recordObservationRequest, response: motherWire },
   'POST /mothers/:id/delivery': { request: recordDeliveryRequest, response: motherWire },
   'GET /mothers/:id/timeline': { response: z.array(timelineEntryWire) },
@@ -321,6 +388,7 @@ export const ROUTES = {
   'GET /admin/chains/:facilityId/:type': { response: chainWire },
   'PUT /admin/chains/:facilityId/:type': { request: chainWire, response: chainWire },
   'GET /admin/audit': { response: z.array(auditEntryWire) },
+  'POST /admin/demo/reset': { response: okResponse },
 } as const;
 
 export type RouteKey = keyof typeof ROUTES;
@@ -328,6 +396,11 @@ export type MotherWire = z.infer<typeof motherWire>;
 export type ReferralWire = z.infer<typeof referralWire>;
 export type MessageWire = z.infer<typeof messageWire>;
 export type SessionWire = z.infer<typeof sessionWire>;
+export type LoginResponse = z.infer<typeof loginResponse>;
+export type RecordContactRequest = z.infer<typeof recordContactRequest>;
+export type CloseRequest = z.infer<typeof closeRequest>;
+export type ReferralStreamEvent = z.infer<typeof referralStreamEvent>;
+export type ErrorResponse = z.infer<typeof errorResponse>;
 export type RegisterMotherRequest = z.infer<typeof registerMotherRequest>;
 export type DuplicateCandidateWire = z.infer<typeof duplicateCandidateWire>;
 export type AdminDashboardWire = z.infer<typeof adminDashboardWire>;

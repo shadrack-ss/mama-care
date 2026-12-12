@@ -22,6 +22,7 @@ beforeEach(async () => {
   now = Date.UTC(2026, 11, 12, 9, 0, 0);
   setClock(() => now);
   await api.resetDemo();
+  await api.login({ identifier: "NAK-001", passphrase: "mamacare-demo" });
 });
 
 const body = {
@@ -30,37 +31,77 @@ const body = {
   createdAt: new Date(now).toISOString(),
 };
 
-describe("mock server matches the wire contract", () => {
-  it("login", async () => {
+/** An ANC contact: observations only. */
+const contact = (over: Record<string, unknown> = {}) => ({
+  id: uid("r", 940), idemKey: "idem-contact-940", clientTime: new Date(now).toISOString(),
+  observations: [
+    { code: "BP_SYSTOLIC" as const, value: 124, unit: "mmHg", resultStatus: "RECORDED" as const },
+    { code: "BP_DIASTOLIC" as const, value: 78, unit: "mmHg", resultStatus: "RECORDED" as const },
+    { code: "HB" as const, resultStatus: "NOT_PERFORMED" as const },
+  ],
+  ...over,
+});
+
+describe("auth and session", () => {
+  it("login returns an access token and a session", async () => {
     assertContract("POST /auth/login", "request", { identifier: "KAM-001", passphrase: "mamacare-demo" });
-    assertContract("POST /auth/login", "response", await api.login({ identifier: "KAM-001", passphrase: "mamacare-demo" }));
+    const r = await api.login({ identifier: "KAM-001", passphrase: "mamacare-demo" });
+    assertContract("POST /auth/login", "response", r);
+    expect(r.accessToken.length).toBeGreaterThan(0);
+    assertContract("GET /me", "response", await api.me());
+    assertContract("POST /auth/logout", "response", await api.logout());
+  });
+});
+
+describe("mock server matches the wire contract", () => {
+  it("mothers are database-shaped: structured observations, nullable columns, DB risk enum", async () => {
+    const mothers = await api.listMothers();
+    assertContract("GET /mothers", "response", mothers);
+    const harriet = mothers.find((m) => m.id === body.motherId)!;
+    expect(harriet.latestBp).toEqual({ systolic: 118, diastolic: 76 });
+    expect(harriet.latestHb).toEqual({ value: 11.9, status: "RECORDED" });
+    expect(["NONE", "ELEVATED", "HIGH"]).toContain(harriet.risk);
   });
 
-  it("mothers and referrals lists", async () => {
-    assertContract("GET /mothers", "response", await api.listMothers());
-    assertContract("GET /referrals", "response", await api.listReferrals());
-  });
-
-  it("referral lifecycle with a running ladder", async () => {
+  it("referral lifecycle with a running ladder; the server decides who acknowledged", async () => {
     assertContract("POST /referrals", "request", body);
     const created = await api.createReferral(body);
     assertContract("POST /referrals", "response", created);
     expect(created.state).toBe("DISPATCHED");
 
-    now += 16_000; // server time passes: level 2
+    now += 16_000;
     const escalating = (await api.listReferrals()).find((r) => r.id === body.id)!;
     assertContract("GET /referrals", "response", [escalating]);
+    assertContract("GET /referrals/:id", "response", await api.getReferral(body.id));
     expect(escalating).toMatchObject({ state: "ESCALATING", level: 2 });
 
-    const ack = await api.acknowledge(body.id, { actorName: "Dr. Okello" });
+    assertContract("POST /referrals/:id/acknowledge", "request", {});
+    const ack = await api.acknowledge(body.id);
     assertContract("POST /referrals/:id/acknowledge", "response", ack);
-    expect(ack).toMatchObject({ state: "ACKNOWLEDGED", level: null, nextDueAt: null });
+    expect(ack).toMatchObject({ state: "ACKNOWLEDGED", level: null, nextDueAt: null, acknowledgedBy: "Dr. Okello" });
 
     assertContract("POST /referrals/:id/arrive", "response", await api.arrive(body.id));
-    assertContract("POST /referrals/:id/close", "request", { reason: "Admitted" });
-    const closed = await api.close(body.id, { reason: "Admitted" });
+    const req = { outcome: "CLOSED" as const, result: "Admitted", note: "Transfusion started" };
+    assertContract("POST /referrals/:id/close", "request", req);
+    const closed = await api.close(body.id, req);
     assertContract("POST /referrals/:id/close", "response", closed);
     expect(closed.state).toBe("CLOSED");
+  });
+
+  it("a client cannot name who is acknowledging: the request body is empty", () => {
+    expect(() => assertContract("POST /referrals/:id/acknowledge", "request", { actorName: "Dr. Okello" })).toThrow();
+    expect(() => assertContract("POST /flags/:id/acknowledge", "request", { actorName: "Dr. Okello" })).toThrow();
+  });
+
+  it("close needs an outcome, and a result when the outcome is CLOSED", async () => {
+    expect(() => assertContract("POST /referrals/:id/close", "request", { reason: "Admitted" })).toThrow();
+    expect(() => assertContract("POST /referrals/:id/close", "request", { outcome: "CLOSED" })).toThrow();
+    assertContract("POST /referrals/:id/close", "request", { outcome: "CLOSED_NOT_ARRIVED" });
+    await api.createReferral(body);
+    await api.acknowledge(body.id);
+    const r = await api.close(body.id, { outcome: "CLOSED_NOT_ARRIVED", note: "Did not arrive" });
+    assertContract("POST /referrals/:id/close", "response", r);
+    expect(r.state).toBe("CLOSED_NOT_ARRIVED");
   });
 
   it("a repeated idempotency key never creates a second referral", async () => {
@@ -71,29 +112,41 @@ describe("mock server matches the wire contract", () => {
 
   it("a second acknowledgement is a no-op", async () => {
     await api.createReferral(body);
-    const a = await api.acknowledge(body.id, { actorName: "Dr. Okello" });
-    const b = await api.acknowledge(body.id, { actorName: "Someone else" });
+    const a = await api.acknowledge(body.id);
+    await api.login({ identifier: "ADM-001", passphrase: "mamacare-demo" });
+    const b = await api.acknowledge(body.id);
     expect(b.acknowledgedBy).toBe(a.acknowledgedBy);
   });
 
-  it("visit with an unresolved Hb flag, and the message log without clinical detail", async () => {
-    const flags = [{ ruleCode: "MISSING_HB", ruleVersion: "0.1.0-provisional", kind: "UNRESOLVED" as const, severity: "ELEVATED" as const, evidence: { code: "HB" }, message: "Haemoglobin not recorded" }];
-    const req = { visit: { bp: "120/80", weight: "62", hb: "Not performed", date: "Today" }, flags };
+  it("an ANC contact is observations only; the server computes the flags", async () => {
+    const req = contact();
     assertContract("POST /mothers/:id/visits", "request", req);
-    assertContract("POST /mothers/:id/visits", "response", await api.saveVisit(body.motherId, req));
+    const m = await api.saveVisit(body.motherId, req);
+    assertContract("POST /mothers/:id/visits", "response", m);
+    expect(m.latestHb).toEqual({ value: null, status: "NOT_PERFORMED" });
+    expect(m.flags.some((f) => f.ruleCode === "MISSING_HB" && f.kind === "UNRESOLVED")).toBe(true);
+    expect(m.lastContactAt).not.toBeNull();
+  });
 
+  it("a client-sent flags field is rejected, not ignored", () => {
+    expect(() => assertContract("POST /mothers/:id/visits", "request", { ...contact(), flags: [] })).toThrow();
+    expect(() => assertContract("POST /mothers/:id/visits", "request", contact({ observations: [{ code: "HB", resultStatus: "RECORDED" }] }))).toThrow();
+  });
+
+  it("the message log carries no clinical detail", async () => {
     await api.createReferral(body);
     const log = await api.listMessages(body.motherId);
     assertContract("GET /mothers/:id/messages", "response", log);
-    // Alerts must never carry a name or a diagnosis (MSG-11).
-    for (const m of log.filter((x) => x.to === "Receiving desk")) {
-      expect(m.text).not.toMatch(/Nakato|Harriet|anaemia|Hb/i);
-    }
+    for (const m of log.filter((x) => x.to === "Receiving desk")) expect(m.text).not.toMatch(/Nakato|Harriet|anaemia|Hb/i);
   });
 
   it("refuses when the network is down", async () => {
     setNetwork(false);
     await expect(api.listReferrals()).rejects.toThrow("No connection");
+  });
+
+  it("demo reset returns ok", async () => {
+    assertContract("POST /admin/demo/reset", "response", await api.resetDemo());
   });
 });
 
@@ -118,10 +171,11 @@ describe("registration and admin routes match the wire contract", () => {
     expect(found[0]).toMatchObject({ name: "Nakato Harriet", band: "STRONG" });
   });
 
-  it("registers a mother idempotently", async () => {
+  it("registers a mother idempotently; a new mother has no observations yet", async () => {
     assertContract("POST /mothers", "request", reg);
     const m = await api.registerMother(reg);
     assertContract("POST /mothers", "response", m);
+    expect(m).toMatchObject({ latestBp: null, latestHb: null, lastContactAt: null, edd: "2027-03-09" });
     await api.registerMother(reg);
     expect((await api.listMothers()).filter((x) => x.id === reg.id)).toHaveLength(1);
   });
@@ -156,6 +210,13 @@ describe("registration and admin routes match the wire contract", () => {
     expect(audit.map((a) => a.action)).toEqual(expect.arrayContaining(["Created referral", "Revoked device"]));
   });
 
+  it("every escalation level names who is notified, so the worker knows", async () => {
+    const chain = await api.getChain(uid("f", 2), "URGENT");
+    expect(chain.levels[0]!.userIds.length).toBeGreaterThan(0);
+    const { userIds: _u, ...noRecipients } = chain.levels[0]!;
+    expect(() => assertContract("PUT /admin/chains/:facilityId/:type", "request", { ...chain, levels: [noRecipients] })).toThrow();
+  });
+
   it("a saved chain changes the ladder for new referrals only", async () => {
     const chain = await api.getChain(uid("f", 2), "URGENT");
     await api.saveChain({ ...chain, levels: chain.levels.map((l, i) => ({ ...l, offsetSeconds: i * 30 })) });
@@ -167,33 +228,28 @@ describe("registration and admin routes match the wire contract", () => {
 });
 
 describe("home, flags, delivery, timeline and device routes match the wire contract", () => {
-  const flag = { ruleCode: "MISSING_HB", ruleVersion: "0.1.0-provisional", kind: "UNRESOLVED" as const, severity: "ELEVATED" as const, evidence: { code: "HB" }, message: "Haemoglobin not recorded" };
-  const visit = { visit: { bp: "124/78", weight: "62", hb: "Not performed", date: "Today" }, flags: [flag] };
-
   it("home summary", async () => {
-    await api.login({ identifier: "KAM-001", passphrase: "mamacare-demo" });
     assertContract("GET /home/summary", "response", await api.homeSummary());
   });
 
   it("an unresolved Hb flag is open, acknowledgeable, and resolved by recording the result", async () => {
-    const m = await api.saveVisit(body.motherId, visit);
-    assertContract("POST /mothers/:id/visits", "response", m);
+    const m = await api.saveVisit(body.motherId, contact());
     const id = m.flags[0]!.id!;
     const detail = await api.getFlag(id);
     assertContract("GET /flags/:id", "response", detail);
     expect(detail.status).toBe("OPEN");
     expect(detail.ruleText).toContain("not performed");
 
-    const ack = await api.acknowledgeFlag(id, "Prossy A.");
+    const ack = await api.acknowledgeFlag(id);
     assertContract("POST /flags/:id/acknowledge", "response", ack);
-    expect(ack).toMatchObject({ status: "ACKNOWLEDGED", acknowledgedBy: "Prossy A." });
+    expect(ack).toMatchObject({ status: "ACKNOWLEDGED", acknowledgedBy: "Dr. Okello" });
 
     const obs = { id: uid("r", 950), idemKey: "idem-obs-950", code: "HB", value: 10.8, unit: "g/dL", clientTime: new Date(now).toISOString() };
     assertContract("POST /mothers/:id/observations", "request", obs);
     const after = await api.recordObservation(body.motherId, obs);
     assertContract("POST /mothers/:id/observations", "response", after);
     expect(after.flags.some((f) => f.ruleCode === "MISSING_HB")).toBe(false);
-    expect(after.latestHb).toBe("10.8 g/dL");
+    expect(after.latestHb).toEqual({ value: 10.8, status: "RECORDED" });
   });
 
   it("delivery and timeline", async () => {
@@ -208,8 +264,8 @@ describe("home, flags, delivery, timeline and device routes match the wire contr
   });
 
   it("a phone awaiting approval is pending until an administrator approves it", async () => {
-    const s = await api.login({ identifier: "NEW-001", passphrase: "mamacare-demo" });
-    expect(s.device?.status).toBe("PENDING");
+    const r = await api.login({ identifier: "NEW-001", passphrase: "mamacare-demo" });
+    expect(r.session.device?.status).toBe("PENDING");
     assertContract("GET /devices/me", "response", await api.deviceMe());
     await api.deviceAction("d-32", "approve");
     expect((await api.deviceMe()).status).toBe("APPROVED");

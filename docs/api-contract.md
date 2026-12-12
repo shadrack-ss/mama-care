@@ -1,157 +1,136 @@
-# API contract (draft v1)
+# API contract (v2)
 
-Status: **draft for review by the backend owner**. v0 was derived from the build plan; v1 adds everything the Figma file "Mama Care screens" needs (page 2 phone screens A1 to E8, page 3 admin desktop). Each route lists the screens that use it so either side can check coverage. Schemas live in `packages/shared/src/schemas.ts`; if this file and the schemas disagree, fix both in the same PR.
+**The source of truth is `packages/shared/src/contract.ts`** (zod schemas and the `ROUTES` registry). This file explains it. If they disagree, the schema wins and this file is fixed in the same PR. v2 reshapes the contract around a real server after the backend owner's review: it is database-shaped, not screen-shaped.
 
-Owners: backend `ciscocherop`, web `shadrack-ss`. Priority tags come from the build plan: **demo** = on the demo path (M0 to M3 plus offline), **later** = on the cut list or after the pitch.
+Owners: backend `ciscocherop`, web `shadrack-ss`. Priority: **demo** = on the demo path, **later** = cut list or after the pitch. Routes marked **(schema)** have request and response schemas in `contract.ts`; the rest are agreed in prose only, and the schema is added in the PR that implements them.
 
 ## Conventions
 
-- Base path `/api` (the web dev server proxies it to Nest). JSON, TLS only. Times are ISO 8601 UTC; the web formats them in Africa/Kampala.
-- **Auth:** short-lived access token in memory (`Authorization: Bearer`), refresh token in an httpOnly cookie. Every route checks the caller's role **at the facility in scope**; the phone only displays what the server returns.
-- **IDs:** every row id is a client-generated UUIDv7. People-facing codes are separate server-assigned strings: mother code `M-0231`, referral code `R-0912` (the 6-character reference in SMS and push is `referenceCode`), device code `D-31`.
-- **Idempotency:** every write carries `id` and `idemKey`. A repeated `idemKey` returns the earlier answer with the same status; it never creates a second row.
-- **Errors:** `{ "error": { "code", "message", "issues?" } }`. `400` validation (zod issues), `401` no or expired session, `403` wrong role, facility or unapproved device, `404`, `409` invalid state transition or conflicting duplicate, `422` rule violation (for example a closure without a reason), `429` rate limited.
-- **Lists:** cursor pagination, `?limit&cursor`, response `{ items, nextCursor }`. Filters are query params.
-- **Time authority:** server time decides ordering and timers. `clientTime` is kept for audit only.
+- **The backend is online-only.** There are no sync endpoints. The web app keeps an offline outbox on the phone and, when online, replays each queued write through the normal route with its idempotency key. Nothing here assumes the server knows about phone storage.
+- Base path `/api`. JSON, TLS only. Times are ISO 8601 UTC strings; dates are `YYYY-MM-DD`. The web formats for Africa/Kampala.
+- **Auth:** `POST /auth/login` returns `{ accessToken, session }`; the client sends `Authorization: Bearer <accessToken>` on every other call. The server takes the acting user and role from the token, never from the body. Roles are checked **at the facility in scope** on every request.
+- **IDs:** every row id is a client-generated UUIDv7. Human codes are separate, server-assigned: mother `code` (for example `M-0231`, per facility), referral `referenceCode` (6 characters, in SMS and push).
+- **Idempotency:** writes that create rows carry `id` and `idemKey`; a repeated `idemKey` returns the earlier answer, never a second row. Actions on an existing row (acknowledge, arrive, close) are idempotent by state: repeating one is a no-op.
+- **Errors:** every non-2xx body is `{ error: { code, message, issues? } }` (`errorResponse` in `contract.ts`). Nest needs a global exception filter to produce this. `400` validation, `401` no or expired token, `403` wrong role, facility, or device not approved, `404`, `409` invalid state transition, `422` rule violation, `429` rate limited.
+- **Lists:** plain JSON arrays. No pagination in v1 (the data is small); add `?limit&cursor` later if needed. Filters are query params.
+- **Time authority:** server time decides timers and ordering. `clientTime` is kept for audit only.
 - **Synthetic data only** until the D7 legal review. Push and SMS bodies carry facility, urgency and a reference code, never a mother's name, diagnosis or risk level.
 
-### Role matrix
+### Roles
 
-| Role (server enum) | Shown in Figma as | Can |
+| Server enum | Shown as | Can |
 |---|---|---|
-| `NURSING` | Clinician | register mothers, record ANC and delivery, create referrals, view own facility |
-| `CLINICAL` | Clinician, Receiving clinician | all of NURSING, plus acknowledge and close incoming referrals |
-| `ADMIN` | District admin, Facility administrator | users, devices, chain, templates, reminders, audit, duplicates, HMIS export |
-| `FAMILY` | Family access | read-only view of one mother (SMS-code sign-in, see E1) |
+| `NURSING` | Clinician | register mothers, record ANC and delivery, create referrals |
+| `CLINICAL` | Clinician, Receiving clinician | all of NURSING, plus acknowledge, arrive and close incoming referrals. "Receiving clinician" is `CLINICAL` at the receiving facility, not a separate role |
+| `ADMIN` | Administrator | users, devices, chain, audit, demo reset |
 
-A user may hold different roles at different facilities (screen A4). Open question O1: Figma shows "Receiving clinician" as a role label; this contract treats it as `CLINICAL` at a facility that receives referrals.
+A user may hold different roles at different facilities.
 
-## 1. Access (screens A1 to A4, E7)
+## 1. Access (screens A1, A3, A4)
 
-| Method and route | Purpose | Screens | Priority |
-|---|---|---|---|
-| `POST /auth/login` | `{ identifier, passphrase, deviceId }` where identifier is staff ID or phone. Returns `{ accessToken, session }`, sets refresh cookie. If the device is not approved, still returns `200` with `session.device.status = "PENDING"` and **no data routes allowed** | A1 | demo |
-| `POST /auth/refresh`, `POST /auth/logout` | Rotate or end the session | E7 | demo |
-| `GET /me` | `{ user, memberships: [{ facilityId, facilityName, role }], device: { id, code, status }, serverTime }`. The UI takes role and facility only from here | A2, A4, all | demo |
-| `POST /devices/register` | `{ deviceId, label }` registers this browser; creates a `PENDING` device and notifies admins | A3 | demo |
-| `GET /devices/me` | `{ status: PENDING | APPROVED | REVOKED, requestedAt }` for the "Check status" button | A3 | demo |
-| `POST /push/subscribe`, `DELETE /push/subscribe` | Web Push subscription (VAPID) for this device | E6 | demo |
+| Route | Notes | Priority |
+|---|---|---|
+| `POST /auth/login` **(schema)** | Request `{ identifier, passphrase, deviceId? }` (staff ID or phone). Response `{ accessToken, session }` where `session = { user, memberships: [{ facilityId, facilityName, role }], device?: { code, label, status, requestedAt } }` | demo |
+| `GET /me` **(schema)** | The same `session`. The UI takes role and facility only from here | demo |
+| `POST /auth/logout` **(schema)** | `{ ok: true }` | demo |
+| `GET /devices/me` **(schema)** | `{ code, label, status: PENDING / APPROVED / REVOKED, requestedAt }` for the "Check status" button | later |
+| `POST /push/subscribe`, `DELETE /push/subscribe` | Web Push subscription (VAPID) | later |
 
-Notes: unlocking an already provisioned device is offline and local (passphrase unwraps the data key); the server is not involved (A2). A revoked device receives `403 DEVICE_REVOKED` and the app wipes its local store (A3 footnote). Session expiry returns `401`; unsent outbox items stay on the phone (E7).
+Device approval is a security feature for offline phones and is **later**: login may ignore `device` entirely at first (the field is optional in `sessionWire`). When built, a `PENDING` device may sign in but every data route returns `403`.
 
-## 2. Mothers, registration, duplicates (screens B1 to B4, E2, E3, E8)
+## 2. Mothers and registration (screens B1 to B4, E2, E3, E8)
 
-| Method and route | Purpose | Screens | Priority |
-|---|---|---|---|
-| `GET /mothers?q&filter&facilityId&limit&cursor` | `filter` is `all | due | overdue | flagged | unsent`; `q` matches name, mother code or village. Response also carries `counts: { all, due, overdue, flagged, unsent }` for the filter chips | E2 | demo |
-| `POST /mothers` | Register: identity (name, `dateOfBirth` or `estimatedAge`, village, optional phone, language), pregnancy (`lmp`, `edd`, gravida, parity, blood group, `riskFactors[]` such as previous caesarean, multiples, chronic hypertension), consent (`smsMother`, `shareWithKin`, `postnatalFollowUp`, `consentedBy`, `readAloud`), exactly two next of kin. Under 18 requires `guardian` (see below). Creates mother, pregnancy episode, contacts schedule and consent rows in one transaction | B1 to B3 | demo |
-| `POST /mothers/duplicate-check` | Same body subset (name, village, dob or age, phone). Returns candidates `{ motherId, motherCode, score, band: STRONG | POSSIBLE, ageYears, village, phoneEnds, lastSeenFacility, lastSeenAt, edd }` with limited detail until confirmed. Never merges | B4 | later |
-| `GET /mothers/:id` | Profile: demographics, `openFlags[]`, next of kin and consent summary, `timeline[]` (referrals, ANC contacts, reminders, messages), latest observations. **Writes an audit entry** | E3 | demo |
-| `POST /mothers/:id/link-duplicate` | `{ duplicateOfId, reason }`. Records the link; both rows kept | B4, Duplicates | later |
-| `GET /home/summary?facilityId` | `{ counts: { dueToday, overdue, flagged, unsent }, referralInProgress?: { referralId, motherName, toFacility, level, acknowledged }, today: [{ motherId, name, label, time }] }` | E8 | demo |
+| Route | Notes | Priority |
+|---|---|---|
+| `GET /mothers` **(schema)** | Array of `motherWire`. Filters (`due`, `overdue`, `flagged`, search) are applied on the phone from `dueStatus` and `flags`, so no query params are required | demo |
+| `POST /mothers` **(schema)** | `registerMotherRequest`: identity, pregnancy (`lmp` and/or `edd`: if `edd` is given the server keeps it, otherwise it computes LMP + 280 days), consent per purpose, **exactly two** next of kin, `guardian` when under 18 (never delays an emergency referral). Creates the mother, pregnancy episode and consent rows in one transaction. Returns `motherWire` | demo |
+| `POST /mothers/duplicate-check` **(schema)** | Candidates with a score and band. Never merges | later |
+| `GET /home/summary` **(schema)** | `{ counts: { dueToday, overdue, flagged }, referralInProgress?, today[] }`. The phone's own "unsent" count is local and not part of this | demo |
+| `GET /mothers/:id/timeline` **(schema)** | Referrals, ANC contacts, flags, reminders, delivery | later |
+| `GET /mothers/:id/messages` **(schema)** | Message log with status; `SUPPRESSED` when consent is missing | later |
 
-Under-18 (B1): `guardian: { name, phone, relationship, consentGiven }` required; a missing guardian returns `422` but must **never delay an emergency referral** (REG-13). Drafts are kept on the phone only; the draft badge is a local concern.
+`motherWire` is shaped like the database (see `contract.ts`): `latestBp` is `{ systolic, diastolic } | null`, `latestHb` is `{ value | null, status } | null` (a missing result is a status, never a blank), `risk` is `NONE | ELEVATED | HIGH`, `phone`, `bloodGroup` and `kin` are nullable, `edd` is an ISO date. The web adapter formats these for display.
 
-Open question O2: Figma B2 has an LMP field and an EDD. Server computes EDD from LMP when only LMP is sent, and keeps the clinician-entered EDD if both are present.
+## 3. ANC, flags, delivery (screens C1, C2, E4)
 
-## 3. ANC, risk flags, delivery (screens C1, C2, E4)
-
-| Method and route | Purpose | Screens | Priority |
-|---|---|---|---|
-| `POST /episodes/:id/contacts` | Record an ANC contact with `observations[]` (`code`, `value`, `unit`, `resultStatus`: `RECORDED | PENDING | NOT_PERFORMED`; a blank result is invalid), danger signs, `kinAttended`. The server **re-runs the shared risk rules** and returns `{ contact, flags[] }`; it is the authority, the phone result is advisory | C1 | demo |
-| `GET /episodes/:id/flags` | Open and resolved flags with `ruleCode`, `ruleVersion`, `kind` (`FINDING | UNRESOLVED`), `severity`, `evidence`, `raisedAt`, `acknowledgedBy` | E3 | demo |
-| `GET /flags/:id` | Flag detail for C2: why it fired, the data that fired it, the rule text and version, repeat-reminder cadence, status (open, acknowledged, resolved), who saw it | C2 | later |
-| `POST /flags/:id/acknowledge` | A clinician acknowledges having seen it. Flags inform; this never blocks a workflow (RISK-8) | C2 | later |
-| `POST /episodes/:id/observations` | Record a late result (for example Hb) against a contact; resolves an `UNRESOLVED` flag | C2 "Record haemoglobin now" | demo |
-| `POST /episodes/:id/delivery` | One delivery or outcome event: date and time, place, mode, baby (weight, outcome), mother outcome, complications. A loss event closes the episode and cancels messages that assume a continuing pregnancy (MSG-14). Saving starts the postnatal schedule (day 3, 7, 42) | E4 | later |
-| `GET /rules` | Current versioned rule set (read-only for clinicians, edited by admins) | C2 | later |
+| Route | Notes | Priority |
+|---|---|---|
+| `POST /mothers/:id/visits` **(schema)** | An ANC contact is **observations only**: `{ id, idemKey, observations: [{ code: BP_SYSTOLIC / BP_DIASTOLIC / HB / WEIGHT_KG, value?, unit?, resultStatus }], clientTime }`. The request is strict: a client-sent `flags` field is rejected. The server re-runs the shared risk rules and is the authority; it returns the updated `motherWire` with the flags it computed | demo |
+| `POST /mothers/:id/observations` **(schema)** | A late result (for example Hb). A recorded Hb resolves an `UNRESOLVED` Hb flag | demo |
+| `GET /flags/:id` **(schema)**, `POST /flags/:id/acknowledge` **(schema)** | Flag detail; acknowledge has an **empty body**, the server records who from the token. Flags inform; the clinician decides (RISK-8) | later |
+| `POST /mothers/:id/delivery` **(schema)** | One delivery or outcome event. Saving starts the postnatal schedule | later |
 
 ## 4. Referral and escalation (screens C3 to C5, D1 to D4)
 
-State machine: `CREATED, QUEUED, DISPATCHED, DELIVERED, ESCALATING, ACKNOWLEDGED, ARRIVED, CLOSED, CLOSED_NOT_ARRIVED, CLOSED_UNACKNOWLEDGED` (`packages/shared/src/referral-state.ts`). The server is the only authority on state; clients send events. The clock (T0) starts when the server accepts the referral.
+State machine in `packages/shared/src/referral-state.ts`. The server is the only authority on state. The clock (T0) starts when the server accepts the referral.
 
-| Method and route | Purpose | Screens | Priority |
-|---|---|---|---|
-| `POST /referrals` | `createReferralSchema`: episode, to facility, urgency (`ROUTINE | URGENT | EMERGENCY`), reason, typed payload. Payload encrypted at rest. Creates the escalation steps in the same transaction. **Live (no auth yet)** | C3 | demo |
-| `GET /referrals?direction=in|out&facilityId&state` | Lists for the receiving desk and sender, each row with `state`, `level`, `cycle`, `nextDueAt`, `referenceCode`, mother summary (name, age) for authorised roles only | D2, C4 | demo |
-| `GET /referrals/:id` | Detail incl. decrypted payload (receiving facility only), `sentBy`, `sendingFacility`, steps below, who acknowledged and when. **Writes an audit entry** | D3, C4 | demo |
-| `GET /referrals/:id/escalation` | `{ levels: [{ level, label, who, channels, offsetSeconds, firedAt?, status: DELIVERED | PENDING | CANCELLED }], nextDueAt, repeatEverySeconds }` for the C5 ladder | C5 | demo |
-| `POST /referrals/:id/acknowledge` | First acknowledgement cancels every pending step and tells the referrer who and when. A repeat is a no-op. Also accepted by **SMS reply** `ACK {code}` from a registered number (see Inbound SMS). **Live (no auth yet)** | D2, D3, D1 | demo |
-| `POST /referrals/:id/arrive` | Mark arrived (only from ACKNOWLEDGED) | D4 | demo |
-| `POST /referrals/:id/close` | `{ outcome, result, note? }`; outcome is one of admitted, discharged, transferred, delivered, other. Closing is human and records who and why. **Live (close without `result` today)** | D4 | demo |
-| `GET /referrals/stream` | Server-sent events (`text/event-stream`). Event `referral` with `{ id, state, level, cycle, nextDueAt, acknowledgedBy? }`. The web falls back to polling every second until this exists | D2, C5 | demo |
-
-Escalation defaults (confirmed by the plan): L1 at 0 s, then +15 s per level to L4, then the whole chain repeats every 2 minutes. Figma C5 shows L4 as "Ambulance coordinator" with channels "Push + SMS + call"; the SRS puts ambulance coordination in a later phase, so v1 treats L4 as a configurable contact whose label is free text (O3).
-
-Alert content (D1, SMS, push): `Urgent referral incoming. From {from_facility}. Details are hidden until you unlock the app.` plus `referenceCode`. No names, diagnosis or risk level.
-
-## 5. Sync (screen D5)
-
-| Method and route | Purpose | Priority |
+| Route | Notes | Priority |
 |---|---|---|
-| `POST /sync/push` | `{ entries: OutboxEntry[] }` in order; returns `EntryResult[]` per entry (`accepted` with `syncSeq`, `rejected` with reason, `conflicted`). Priority lane (referral, acknowledgement, closure) is sent as its own small request ahead of batches | demo |
-| `GET /sync/pull?cursor&limit` | Changes after `syncSeq`, one page at a time; the client stores the new cursor in the same local transaction that applies the page | demo |
-| `GET /sync/status` | `{ lastSyncedAt, serverTime }` for "Last synced" and clock-skew display | demo |
+| `POST /referrals` **(schema)** | `{ id, idemKey, motherId, fromFacilityId, toFacilityId, reason, urgency, createdAt }`. There is **no payload in the request**: the server finds the mother's active pregnancy episode and assembles the encrypted payload from the record. Creates the escalation steps in the same transaction | demo |
+| `GET /referrals` **(schema)**, `GET /referrals/:id` **(schema)** | `referralWire` with `state`, `level`, `cycle`, `nextDueAt`, `referenceCode`, `acknowledgedBy` | demo |
+| `POST /referrals/:id/acknowledge` **(schema)** | **Empty body**; the server takes the user from the token. First acknowledgement cancels pending steps; a repeat is a no-op. Also by SMS reply `ACK {code}` from a registered number | demo |
+| `POST /referrals/:id/arrive` **(schema)** | Only from ACKNOWLEDGED | demo |
+| `POST /referrals/:id/close` **(schema)** | `{ outcome: CLOSED / CLOSED_NOT_ARRIVED / CLOSED_UNACKNOWLEDGED, result?, note? }`. `outcome` picks the end state; `result` is required when `outcome` is `CLOSED`. The server records who and why | demo |
+| `GET /referrals/stream` | Server-sent events, one `referralStreamEvent` (`contract.ts`) per change. The web polls `GET /referrals` every second until this exists | later |
 
-Conflict policy as in the SDD section 5.4 (append-only rows union; contact fields later-server-wins with audit; EDD, blood group and obstetric history never auto-merged; consent append-only; referral state server-decided).
+Escalation: L1 at 0 s, then +15 s per level to L4, then the chain repeats every 2 minutes. Level 4 is a label only (decision O3): no ambulance integration in v1.
 
-## 6. Messages and reminders (screens E5, Admin Messages and Reminders)
+Alert content (push and SMS): `Urgent referral incoming. From {from_facility}.` plus `referenceCode`. No names, diagnosis or risk level.
 
-| Method and route | Purpose | Screens | Priority |
-|---|---|---|---|
-| `GET /mothers/:id/messages` | Per-mother log: `{ at, recipient (Mother, Next of kin, Receiving desk), channel, text, status: QUEUED | SENT | DELIVERED | FAILED_RETRIED | HELD_QUIET_HOURS | SUPPRESSED, reason? }`. `SUPPRESSED` is used when consent is missing (MSG-10) | E5 | demo |
-| `GET /admin/templates` | Message templates per type and language | Admin Messages | later |
-| `PUT /admin/templates/:type/:language` | `{ body }`; server checks the banned-content list (no condition names, results or risk level) before activating; versioned | Admin Messages | later |
-| `GET /admin/reminder-policy`, `PUT /admin/reminder-policy` | Rows: reminder, who, when, channel, quiet hours, status (on, off, draft). Offsets and counts come from MoH guidance (D4) and are configuration | Admin Reminders | later |
-| `POST /sms/inbound` | Gateway webhook. Accepts `ACK {code}` only from a phone number registered to a user at the receiving facility; `STOP` records a consent revocation for that number; anything else is logged and ignored. Rate limited | D1 | demo |
+## 5. No sync endpoints
 
-Template placeholders (Admin Messages): `{from_facility}`, `{code}`, `{mother}`, `{kin}`, `{facility}`, `{date}`. SMS is sent by the server through the provider interface (mock adapter for the demo); the PWA cannot send SMS itself.
+The earlier `/sync/push`, `/sync/pull` and `/sync/status` are **removed**. Offline behaviour lives on the phone: an encrypted outbox, replayed through the routes above with idempotency keys. Unlock-while-offline (A2) is purely local. The only server-side effect is that a repeated write must be harmless.
+
+## 6. Messages and SMS (screens E5, Admin Messages and Reminders)
+
+| Route | Notes | Priority |
+|---|---|---|
+| `POST /sms/inbound` | Gateway webhook. `ACK {code}` accepted only from a number registered to a user at the receiving facility; `STOP` records a consent revocation; anything else is logged and ignored | demo |
+| `GET/PUT /admin/templates`, `GET/PUT /admin/reminder-policy` | Templates (with the banned-content check) and reminder policy | later |
+
+SMS and the family SMS code use the same provider interface (mock adapter for the demo), decision O5.
 
 ## 7. Admin console (page 3)
 
-| Method and route | Purpose | Screen | Priority |
-|---|---|---|---|
-| `GET /admin/dashboard?range&districtId` | `{ referralsSent: { total, today }, ackUnder60s: { count, pct }, openEscalating, unresolvedHbFlags: { flags, mothers }, unsentOfflineItems: { items, devices }, escalatingNow: [{ referralId, mother, from, to, level, levelLabel, nextDueAt }], facilityActivity: [{ facilityId, name, referrals }], needsAttention: [{ type, label }] }`; live timers come from the SSE stream | Dashboard | demo |
-| `GET /admin/users?q&facilityId&role&status`, `POST /admin/users` (invite), `PATCH /admin/users/:id`, `GET /admin/users/export.csv` | Users and roles; staff ID, phone, per-facility roles, status (active, invited, disabled), last active. Users never pick their own role or facility | Users and roles | demo |
-| `GET /admin/devices?status`, `POST /admin/devices/:id/approve`, `/deny`, `/revoke` | Approve before a phone can hold patient data; revoke wipes it on next contact (also by push to the service worker) | Devices | demo |
-| `GET /admin/chains/:facilityId/:type`, `PUT /admin/chains/:facilityId/:type` | Chain per facility and referral type (`URGENT | ROUTINE | MENTAL_HEALTH`): levels `{ level, label, userIds or role, channels (PUSH, SMS, CALL), offsetSeconds }`, `repeatEverySeconds`, `acknowledgeBySms: boolean`. Saving versions the chain; running referrals keep the version they started with | Escalation chain | demo |
-| `GET /admin/audit?q&range&userId&action&cursor`, `GET /admin/audit/export.csv` | Append-only, hash-chained: `{ at, user, action, record, device, result }`. Every read and write of a mother's record and every admin action is logged | Audit log | demo |
-| `GET /admin/audit/verify` | Walks the hash chain and reports the first break, if any | Audit log | later |
-| `GET /admin/duplicates?status`, `GET /admin/duplicates/:id`, `POST /admin/duplicates/:id/resolve` | Queue of probable duplicates with match percent and a side-by-side comparison; `resolve` takes `{ decision: LINK | DIFFERENT_PERSON | TRANSFER }`. Nothing merges without a person confirming | Duplicates | later |
-| `GET /admin/hmis/exports`, `POST /admin/hmis/exports`, `GET /admin/hmis/exports/:id/download` | Generate a monthly district CSV (period, facilities, format, indicators: ANC 1st and 4th visits, referrals sent and acknowledged, median time to acknowledge, Hb tested at visit, postnatal within 7 days). No names, no phone numbers | HMIS export | later |
-| `POST /admin/demo/reset` | Restore the seeded demo state (demo environments only; `403` elsewhere) | Dashboard (demo) | demo |
+| Route | Notes | Priority |
+|---|---|---|
+| `GET /admin/dashboard` **(schema)** | Counts, `escalatingNow`, `facilityActivity`, `needsAttention`. **`unsentOfflineItems` is always `{ items: 0, devices: 0 }`**: the server cannot know about phone outboxes. No `range` or district parameter: the district is derived from the facility list (decision O6) | demo |
+| `GET /admin/users` **(schema)**, `POST /admin/users` **(schema)** | List and invite. Users never pick their own role or facility | demo |
+| `GET /admin/devices` **(schema)**, `POST /admin/devices/:id/approve`, `/deny`, `/revoke` **(schema)** | Approve, deny, revoke | later |
+| `GET /admin/chains/:facilityId/:type` **(schema)**, `PUT /admin/chains/:facilityId/:type` **(schema)** | `chainWire`: levels `{ level, label, place, userIds, channels, offsetSeconds }`, `repeatEverySeconds`, flags. **`userIds` says whom the worker notifies**; a level without recipients alerts nobody. `type` is `URGENT / ROUTINE / MENTAL_HEALTH`; only `URGENT` is required for the demo | demo |
+| `GET /admin/audit` **(schema)** | Append-only, hash-chained entries | demo |
+| `POST /admin/demo/reset` **(schema)** | `{ ok: true }`. Demo environments only; `403` elsewhere | demo |
+| `GET /admin/duplicates`, `GET /admin/hmis/exports`, ... | Duplicate queue, HMIS export | later |
 
 ## 8. Family access (screen E1)
 
-| Method and route | Purpose | Priority |
-|---|---|---|
-| `POST /family/request-code` | `{ phone }`; sends a 6-digit SMS code if the number belongs to a mother or a consented next of kin. Always answers `202` to avoid revealing which numbers exist; rate limited | later |
-| `POST /family/verify` | `{ phone, code }`, returns a `FAMILY` session limited to one mother | later |
-| `GET /family/me` | Read-only view limited to what the mother agreed to share (referral made, facility, urgency, instructions, reminders); never diagnoses, measurements or mood screening | later |
+`POST /family/request-code`, `POST /family/verify`, `GET /family/me`: **later**, prose only.
 
-## 9. Real-time and push
+## Decisions (answers to the open questions)
 
-- **SSE** `GET /referrals/stream` and `GET /admin/stream`: server-derived timers, so a phone clock is never trusted.
-- **Web Push (VAPID):** sent by the server with escalation-level alerts in parallel with SMS; payload is the no-detail text above. Opening the notification requires unlock first.
+| # | Decision |
+|---|---|
+| O1 | No separate role: "Receiving clinician" is `CLINICAL` at the receiving facility |
+| O2 | If `edd` is given the server keeps it; otherwise it computes LMP + 280 days |
+| O3 | Level 4 is a label only; no ambulance integration in v1 |
+| O4 | Mother and referral codes are per facility and server-assigned |
+| O5 | Yes, the family SMS code uses the same SMS provider interface |
+| O6 | District is derived from the facility list; there is no district table for the demo |
 
-## Open questions for the backend owner
+## Database changes this contract needs (backend migrations)
 
-| # | Question | Why it matters |
-|---|---|---|
-| O1 | Is "Receiving clinician" a separate role or `CLINICAL` at a receiving facility? | Role matrix and guards |
-| O2 | LMP versus EDD precedence on registration | B2 form validation |
-| O3 | L4 "Ambulance coordinator" with a call channel: label only, or a real integration? | SRS defers ambulance coordination |
-| O4 | Mother codes (`M-0231`) and referral codes (`R-0912`): per facility or per district sequence? | Uniqueness across offline creation |
-| O5 | Does the family SMS code reuse the same SMS provider interface? | D1 SMS gateway not selected |
-| O6 | Dashboard `range` and `districtId`: is a district a first-class entity, or derived from the facility list? | Admin dashboard scope |
+- `mother.code`, and a blood group field
+- `referral.reason`
+- flag `status` (open, acknowledged, resolved) and who acknowledged
+- device `code`, `label` and `status` (when device approval is built)
+- user `status` and `lastActiveAt`
+- a chain per type, if `MENTAL_HEALTH` and `ROUTINE` chains are kept; the demo needs only `URGENT`
 
-## Enforced by schema today
+## Known mismatch in the live backend
 
-`packages/shared/src/contract.ts` `ROUTES` has request and response schemas for: login, mothers list, referrals (list, create, acknowledge, arrive, close), visits, per-mother messages, **mother registration, duplicate check, admin dashboard, users (list, invite), devices (list, approve, deny, revoke), escalation chain (get, put) and audit log**. The web mock is tested against all of them. Routes in this document without a schema yet (home summary, flags, delivery, templates, reminder policy, duplicates queue, HMIS export, family access) are agreed in prose only; add the schema to `contract.ts` in the same PR that implements them.
+`POST /referrals` currently takes `actorId` in the body and has no `reason`, and the controller trusts the body for identity. Per this contract it takes `motherId` and `reason`, derives the episode and payload, and gets the actor from the token.
 
 ## Change log
 
-- v1.2: schemas added for `GET /home/summary`, `GET /flags/:id`, `POST /flags/:id/acknowledge`, `POST /mothers/:id/observations`, `POST /mothers/:id/delivery`, `GET /mothers/:id/timeline`, `GET /devices/me`. `motherWire` now has required `code` and `dueStatus` (`ON_TRACK | DUE | OVERDUE`) and optional `delivered`; flags carry optional `id` and `status`; `sessionWire` has an optional `device` (a `PENDING` device may sign in but must receive `403` on data routes).
-- v1.1: schemas added for registration (`registerMotherRequest`, exactly two next of kin, guardian when under 18), duplicate check, and the admin routes listed above; `GET /admin/chains/:facilityId/:type` now path-style to match `PUT`.
-- v1: added access and device flow, registration and duplicates, flag detail and acknowledge, delivery, escalation ladder detail, sync centre, message log statuses, full admin console, family access, SSE and push; role matrix; open questions.
-- v0: initial list from the build plan (merged in #1 without a backend review).
+- v2: reshaped after the backend review. Login returns an access token. Acknowledge bodies are empty (the server knows who). ANC contacts send observations only and the server computes flags. Close takes `{ outcome, result?, note? }`. `motherWire` is database-shaped (structured observations, nullable columns, DB risk enum). Chain levels carry `userIds`. Added schemas for `GET /me`, logout, `GET /referrals/:id`, demo reset, the SSE event and the error body. Removed the sync routes, pagination, and offline notes; device approval downgraded to later; decisions O1 to O6 recorded; route paths now match the schemas.
+- v1.2 and earlier: see git history.

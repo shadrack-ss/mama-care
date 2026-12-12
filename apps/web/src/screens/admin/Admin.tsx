@@ -189,6 +189,7 @@ function ChainPage() {
   const [facilityId, setFacilityId] = useState(facilities[0]!.id);
   const [type, setType] = useState<ChainWire["type"]>("URGENT");
   const q = useQuery({ queryKey: ["admin", "chain", facilityId, type], queryFn: () => api.getChain(facilityId, type) });
+  const usersQ = useQuery({ queryKey: ["admin", "users"], queryFn: () => api.adminUsers() });
   const [draft, setDraft] = useState<ChainWire | null>(null);
   const [saved, setSaved] = useState(false);
   useEffect(() => { if (q.data) setDraft(q.data); }, [q.data]);
@@ -221,6 +222,10 @@ function ChainPage() {
               <div className="level-main">
                 <input value={l.label} onChange={(e) => upd(i, { label: e.target.value })} aria-label={`Level ${l.level} label`} />
                 <small>{l.place}</small>
+                <select className="notify" value={l.userIds[0] ?? ""} onChange={(e) => upd(i, { userIds: e.target.value ? [e.target.value] : [] })} aria-label={`Level ${l.level} recipient`}>
+                  <option value="">No one set: alerts nobody</option>
+                  {(usersQ.data ?? []).map((u) => <option key={u.id} value={u.id}>Notify {u.name} · {u.facilityName}</option>)}
+                </select>
               </div>
               <div className="channels" role="group" aria-label={`Level ${l.level} channels`}>
                 {(["PUSH", "SMS", "CALL"] as const).map((c) => (

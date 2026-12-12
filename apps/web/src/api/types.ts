@@ -1,13 +1,31 @@
-import type { DeviceMeWire, FlagDetailWire, HomeSummaryWire, RecordDeliveryRequest, RecordObservationRequest, TimelineEntryWire, AdminDashboardWire, AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, DuplicateCandidateWire, MessageWire, MotherWire, ReferralWire, RegisterMotherRequest, RuleFlag, SessionWire } from "@mama-care/shared";
+import type {
+  AdminDashboardWire, AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest, DeviceMeWire,
+  DuplicateCandidateWire, FlagDetailWire, HomeSummaryWire, MessageWire, RecordContactRequest, RecordDeliveryRequest,
+  MotherWire, RecordObservationRequest, ReferralWire, RegisterMotherRequest, SessionWire, TimelineEntryWire,
+} from "@mama-care/shared";
 
-/** UI models. They are the wire DTOs from packages/shared/src/contract.ts, with times as epoch ms. */
+/**
+ * UI models. Referrals are the wire DTO with epoch-ms times. Mothers are formatted for display
+ * by the adapter (api/wire.ts); the wire shape is database-like (structured observations,
+ * nullable columns, NONE/ELEVATED/HIGH risk).
+ */
 export type Role = SessionWire["memberships"][number]["role"];
 export type Session = SessionWire;
 export type Membership = Session["memberships"][number];
-export type MotherDto = MotherWire;
 export type MessageDto = MessageWire;
-export type Visit = NonNullable<MotherWire["visit"]>;
 export type Urgency = ReferralWire["urgency"];
+
+export interface Visit { bp: string; weight: string; hb: string; date: string }
+
+export interface MotherDto {
+  id: string; code: string; dueStatus: "ON_TRACK" | "DUE" | "OVERDUE";
+  name: string; age: number; gravida: number; anc: number; edd: string; village: string;
+  risk: "low" | "medium" | "high"; bloodGroup: string; kin: string; phone: string;
+  latestBp: string; latestHb: string;
+  flags: MotherWire["flags"];
+  visit?: Visit;
+  delivered?: { at: string; mode: string };
+}
 
 export type ReferralDto = Omit<ReferralWire, "dispatchedAt" | "acknowledgedAt" | "nextDueAt"> & {
   dispatchedAt: number;
@@ -25,13 +43,18 @@ export interface CreateReferralInput {
 
 export interface Api {
   login(identifier: string, passphrase: string): Promise<Session>;
+  me(): Promise<Session>;
+  logout(): Promise<void>;
   listMothers(): Promise<MotherDto[]>;
   listReferrals(): Promise<ReferralDto[]>;
+  getReferral(id: string): Promise<ReferralDto>;
   createReferral(input: CreateReferralInput): Promise<ReferralDto>;
-  acknowledge(id: string, actorName: string): Promise<ReferralDto>;
+  /** No actor argument: the server takes the user from the session. */
+  acknowledge(id: string): Promise<ReferralDto>;
   arrive(id: string): Promise<ReferralDto>;
-  close(id: string, reason: string): Promise<ReferralDto>;
-  saveVisit(motherId: string, visit: Visit, flags: RuleFlag[]): Promise<MotherDto>;
+  close(id: string, req: CloseRequest): Promise<ReferralDto>;
+  /** Observations only; the server computes the flags. */
+  saveVisit(motherId: string, req: RecordContactRequest): Promise<MotherDto>;
   listMessages(motherId: string): Promise<MessageDto[]>;
   resetDemo(): Promise<void>;
   registerMother(req: RegisterMotherRequest): Promise<MotherDto>;
@@ -46,15 +69,19 @@ export interface Api {
   adminAudit(): Promise<AuditEntryWire[]>;
   homeSummary(): Promise<HomeSummaryWire>;
   getFlag(id: string): Promise<FlagDetailWire>;
-  acknowledgeFlag(id: string, actorName: string): Promise<FlagDetailWire>;
+  acknowledgeFlag(id: string): Promise<FlagDetailWire>;
   recordObservation(motherId: string, req: RecordObservationRequest): Promise<MotherDto>;
   recordDelivery(motherId: string, req: RecordDeliveryRequest): Promise<MotherDto>;
   timeline(motherId: string): Promise<TimelineEntryWire[]>;
   deviceMe(): Promise<DeviceMeWire>;
 }
 
-export type { DeviceMeWire, FlagDetailWire, HomeSummaryWire, RecordDeliveryRequest, RecordObservationRequest, TimelineEntryWire, AdminDashboardWire, AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, DuplicateCandidateWire, RegisterMotherRequest };
-
 export class NetworkError extends Error {
   constructor() { super("No connection"); }
 }
+
+export type {
+  AdminDashboardWire, AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest, DeviceMeWire,
+  DuplicateCandidateWire, FlagDetailWire, HomeSummaryWire, RecordContactRequest, RecordDeliveryRequest,
+  RecordObservationRequest, RegisterMotherRequest, TimelineEntryWire,
+};

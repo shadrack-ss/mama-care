@@ -21,7 +21,14 @@ describe('wire contract', () => {
   });
 
   it('validates request bodies', () => {
-    expect(() => assertContract('POST /referrals/:id/close', 'request', { reason: '' })).toThrow();
-    expect(() => assertContract('POST /referrals/:id/close', 'request', { reason: 'Treated and discharged' })).not.toThrow();
+    expect(() => assertContract('POST /referrals/:id/close', 'request', { reason: 'Admitted' })).toThrow();
+    expect(() => assertContract('POST /referrals/:id/close', 'request', { outcome: 'CLOSED' })).toThrow();
+    expect(() => assertContract('POST /referrals/:id/close', 'request', { outcome: 'CLOSED', result: 'Admitted' })).not.toThrow();
+    expect(() => assertContract('POST /referrals/:id/close', 'request', { outcome: 'CLOSED_NOT_ARRIVED' })).not.toThrow();
+  });
+
+  it('the server, not the client, says who is acting', () => {
+    expect(() => assertContract('POST /referrals/:id/acknowledge', 'request', { actorName: 'Dr. Okello' })).toThrow();
+    expect(() => assertContract('POST /referrals/:id/acknowledge', 'request', {})).not.toThrow();
   });
 });

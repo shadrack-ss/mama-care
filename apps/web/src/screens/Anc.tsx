@@ -1,6 +1,6 @@
 import { evaluate, type RuleFlag } from "@mama-care/shared";
 import { useState } from "react";
-import type { MotherDto, Visit } from "../api";
+import type { MotherDto, RecordContactRequest } from "../api";
 import { Back, Button, Field } from "../components/ui";
 
 /** Turn the form into risk-engine input. A missing Hb becomes NOT_PERFORMED, never a blank (RISK-4). */
@@ -37,7 +37,8 @@ export function FlagList({ flags }: { flags: RuleFlag[] }) {
 
 export function AncForm({ mother, onBack, onReferral, onSave }: {
   mother: MotherDto; onBack: () => void; onReferral: () => void;
-  onSave: (v: Visit, flags: RuleFlag[]) => Promise<void>;
+  /** Observations only: the server computes the flags. The flags shown after saving are the phone's advisory evaluation. */
+  onSave: (observations: RecordContactRequest["observations"]) => Promise<void>;
 }) {
   const [sys, setSys] = useState(""); const [dia, setDia] = useState(""); const [weight, setWeight] = useState("");
   const [hb, setHb] = useState(""); const [notPerformed, setNotPerformed] = useState(false);
@@ -55,7 +56,12 @@ export function AncForm({ mother, onBack, onReferral, onSave }: {
     setErrors(next);
     if (Object.keys(next).length) return;
     const flags = evaluateVisit(mother, { sys, dia, hb, notPerformed });
-    await onSave({ bp: `${sys}/${dia}`, weight: weight || "n/a", hb: notPerformed ? "Not performed" : `${hb} g/dL`, date: "Today" }, flags);
+    await onSave([
+      { code: "BP_SYSTOLIC", value: Number(sys), unit: "mmHg", resultStatus: "RECORDED" },
+      { code: "BP_DIASTOLIC", value: Number(dia), unit: "mmHg", resultStatus: "RECORDED" },
+      ...(weight ? [{ code: "WEIGHT_KG" as const, value: Number(weight), unit: "kg", resultStatus: "RECORDED" as const }] : []),
+      notPerformed || !hb ? { code: "HB" as const, resultStatus: "NOT_PERFORMED" as const } : { code: "HB" as const, value: Number(hb), unit: "g/dL", resultStatus: "RECORDED" as const },
+    ]);
     setSaved(flags);
   }
 

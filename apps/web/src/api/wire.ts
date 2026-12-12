@@ -1,25 +1,33 @@
-import type { DeviceMeWire, FlagDetailWire, HomeSummaryWire, RecordDeliveryRequest, RecordObservationRequest, TimelineEntryWire, AdminDashboardWire, AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, DuplicateCandidateWire, MessageWire, MotherWire, ReferralWire, RegisterMotherRequest, RuleFlag, SessionWire } from "@mama-care/shared";
-import type { Api, CreateReferralInput, ReferralDto, Visit } from "./types";
+import type {
+  AdminDashboardWire, AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest, DeviceMeWire,
+  DuplicateCandidateWire, FlagDetailWire, HomeSummaryWire, LoginResponse, MessageWire, MotherWire, RecordContactRequest,
+  RecordDeliveryRequest, RecordObservationRequest, ReferralWire, RegisterMotherRequest, SessionWire, TimelineEntryWire,
+} from "@mama-care/shared";
+import type { Api, CreateReferralInput, MotherDto, ReferralDto } from "./types";
 
 /**
  * What a server (the real API or the mock) must provide: exactly the contract's JSON.
- * `adaptApi` turns it into the UI's `Api` (epoch times). A future `httpApi` implements
- * `WireApi` with fetch; screens never change.
+ * `adaptApi` turns it into the UI's `Api` (epoch times, display strings). A future `httpApi`
+ * implements `WireApi` with fetch; screens never change.
  */
 export interface WireApi {
-  login(req: { identifier: string; passphrase: string }): Promise<SessionWire>;
+  login(req: { identifier: string; passphrase: string; deviceId?: string }): Promise<LoginResponse>;
+  me(): Promise<SessionWire>;
+  logout(): Promise<{ ok: true }>;
   listMothers(): Promise<MotherWire[]>;
   listReferrals(): Promise<ReferralWire[]>;
+  getReferral(id: string): Promise<ReferralWire>;
   createReferral(req: {
     id: string; idemKey: string; motherId: string; fromFacilityId: string; toFacilityId: string;
     reason: string; urgency: ReferralWire["urgency"]; createdAt: string;
   }): Promise<ReferralWire>;
-  acknowledge(id: string, req: { actorName: string }): Promise<ReferralWire>;
+  /** Empty body: the server takes the acting user from the session. */
+  acknowledge(id: string): Promise<ReferralWire>;
   arrive(id: string): Promise<ReferralWire>;
-  close(id: string, req: { reason: string }): Promise<ReferralWire>;
-  saveVisit(motherId: string, req: { visit: Visit; flags: RuleFlag[] }): Promise<MotherWire>;
+  close(id: string, req: CloseRequest): Promise<ReferralWire>;
+  saveVisit(motherId: string, req: RecordContactRequest): Promise<MotherWire>;
   listMessages(motherId: string): Promise<MessageWire[]>;
-  resetDemo(): Promise<void>;
+  resetDemo(): Promise<{ ok: true }>;
   registerMother(req: RegisterMotherRequest): Promise<MotherWire>;
   duplicateCheck(req: { name: string; village: string; dateOfBirth?: string; estimatedAge?: number; phone?: string }): Promise<DuplicateCandidateWire[]>;
   adminDashboard(): Promise<AdminDashboardWire>;
@@ -32,7 +40,8 @@ export interface WireApi {
   adminAudit(): Promise<AuditEntryWire[]>;
   homeSummary(): Promise<HomeSummaryWire>;
   getFlag(id: string): Promise<FlagDetailWire>;
-  acknowledgeFlag(id: string, actorName: string): Promise<FlagDetailWire>;
+  /** Empty body: the server takes the acting user from the session. */
+  acknowledgeFlag(id: string): Promise<FlagDetailWire>;
   recordObservation(motherId: string, req: RecordObservationRequest): Promise<MotherWire>;
   recordDelivery(motherId: string, req: RecordDeliveryRequest): Promise<MotherWire>;
   timeline(motherId: string): Promise<TimelineEntryWire[]>;
@@ -50,20 +59,54 @@ export function referralFromWire(r: ReferralWire): ReferralDto {
   };
 }
 
-export function adaptApi(w: WireApi): Api {
+const RISK = { NONE: "low", ELEVATED: "medium", HIGH: "high" } as const;
+const fmtDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/** Database-shaped mother to the display model the screens use. */
+export function motherFromWire(m: MotherWire): MotherDto {
+  const bp = m.latestBp ? `${m.latestBp.systolic}/${m.latestBp.diastolic}` : "n/a";
+  const hb = !m.latestHb ? "Not recorded"
+    : m.latestHb.status === "RECORDED" ? `${m.latestHb.value} g/dL`
+    : m.latestHb.status === "PENDING" ? "Result pending" : "Not performed";
+  const today = new Date().toDateString();
   return {
-    login: (identifier, passphrase) => w.login({ identifier, passphrase }),
-    listMothers: () => w.listMothers(),
+    id: m.id, code: m.code, dueStatus: m.dueStatus, name: m.name, age: m.age, gravida: m.gravida, anc: m.anc,
+    edd: fmtDate(m.edd), village: m.village, risk: RISK[m.risk], bloodGroup: m.bloodGroup ?? "Unknown",
+    kin: m.kin ?? "Not recorded", phone: m.phone ?? "No phone", latestBp: bp, latestHb: hb, flags: m.flags,
+    visit: m.lastContactAt
+      ? {
+          bp, hb, weight: m.latestWeightKg != null ? String(m.latestWeightKg) : "n/a",
+          date: new Date(m.lastContactAt).toDateString() === today ? "Today" : new Date(m.lastContactAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" }),
+        }
+      : undefined,
+    delivered: m.delivered,
+  };
+}
+
+export function adaptApi(w: WireApi): Api {
+  // Held in memory only. A real httpApi sends it as `Authorization: Bearer` on every call.
+  let accessToken: string | null = null;
+  void accessToken;
+  return {
+    login: async (identifier, passphrase) => {
+      const r = await w.login({ identifier, passphrase });
+      accessToken = r.accessToken;
+      return r.session;
+    },
+    me: () => w.me(),
+    logout: async () => { await w.logout(); accessToken = null; },
+    listMothers: async () => (await w.listMothers()).map(motherFromWire),
     listReferrals: async () => (await w.listReferrals()).map(referralFromWire),
+    getReferral: async (id) => referralFromWire(await w.getReferral(id)),
     createReferral: async (i: CreateReferralInput) =>
       referralFromWire(await w.createReferral({ ...i, createdAt: new Date(i.createdAt).toISOString() })),
-    acknowledge: async (id, actorName) => referralFromWire(await w.acknowledge(id, { actorName })),
+    acknowledge: async (id) => referralFromWire(await w.acknowledge(id)),
     arrive: async (id) => referralFromWire(await w.arrive(id)),
-    close: async (id, reason) => referralFromWire(await w.close(id, { reason })),
-    saveVisit: (motherId, visit, flags) => w.saveVisit(motherId, { visit, flags }),
+    close: async (id, req) => referralFromWire(await w.close(id, req)),
+    saveVisit: async (motherId, req) => motherFromWire(await w.saveVisit(motherId, req)),
     listMessages: (motherId) => w.listMessages(motherId),
-    resetDemo: () => w.resetDemo(),
-    registerMother: (req) => w.registerMother(req),
+    resetDemo: async () => { await w.resetDemo(); },
+    registerMother: async (req) => motherFromWire(await w.registerMother(req)),
     duplicateCheck: (req) => w.duplicateCheck(req),
     adminDashboard: () => w.adminDashboard(),
     adminUsers: () => w.adminUsers(),
@@ -75,9 +118,9 @@ export function adaptApi(w: WireApi): Api {
     adminAudit: () => w.adminAudit(),
     homeSummary: () => w.homeSummary(),
     getFlag: (id) => w.getFlag(id),
-    acknowledgeFlag: (id, a) => w.acknowledgeFlag(id, a),
-    recordObservation: (m, r) => w.recordObservation(m, r),
-    recordDelivery: (m, r) => w.recordDelivery(m, r),
+    acknowledgeFlag: (id) => w.acknowledgeFlag(id),
+    recordObservation: async (m, r) => motherFromWire(await w.recordObservation(m, r)),
+    recordDelivery: async (m, r) => motherFromWire(await w.recordDelivery(m, r)),
     timeline: (m) => w.timeline(m),
     deviceMe: () => w.deviceMe(),
   };

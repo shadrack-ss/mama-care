@@ -304,7 +304,7 @@ function App() {
         {screen === "mothers" && <MothersList key={filter} initial={filter} mothers={mothers} unsentMotherIds={new Set(pending.map((p) => p.motherId))} onOpen={openMother} onRegister={() => setScreen("register")} />}
         {screen === "flag" && flagQ.data && (
           <FlagDetail flag={flagQ.data} offline={offline} onBack={() => setScreen("profile")}
-            onAcknowledge={async () => { await sync.acknowledgeFlag(flagQ.data!.id, session.user.name); await qc.invalidateQueries(); }}
+            onAcknowledge={async () => { await sync.acknowledgeFlag(flagQ.data!.id); await qc.invalidateQueries(); }}
             onRecordHb={async (value) => { await sync.recordObservation(flagQ.data!.motherId, { id: uuidv7(), idemKey: uuidv7(), code: "HB", value, unit: "g/dL", clientTime: new Date().toISOString() }); await qc.invalidateQueries(); setScreen("profile"); }}
             onReferral={() => setScreen("create")} />
         )}
@@ -322,7 +322,7 @@ function App() {
         )}
         {screen === "anc" && (
           <AncForm mother={selectedMother} onBack={() => setScreen("profile")} onReferral={() => setScreen("create")}
-            onSave={(visit, flags) => sync.saveVisit(selectedMother.id, visit, flags)} />
+            onSave={(observations) => sync.saveVisit(selectedMother.id, observations)} />
         )}
         {screen === "create" && (
           <CreateReferral mother={selectedMother} fromFacilityId={facilityId} offline={offline} onBack={() => setScreen("profile")}
@@ -340,9 +340,9 @@ function App() {
           <ReferralsScreen referrals={referrals} mothers={mothers} facilityId={facilityId} actor={session.user.name}
             onTrack={(id) => { setSelectedReferralId(id); setScreen("tracker"); }}
             onAction={async (a) => {
-              if (a.type === "ack") await sync.acknowledge(a.id, session.user.name);
+              if (a.type === "ack") await sync.acknowledge(a.id);
               else if (a.type === "arrive") await sync.arrive(a.id);
-              else await sync.close(a.id, a.reason ?? "Closed");
+              else await sync.close(a.id, { outcome: "CLOSED", result: a.reason ?? "Closed" });
             }} />
         )}
         {screen === "postnatal" && <Postnatal mother={selectedMother} onBack={() => setScreen("profile")} onSubmit={(entry) => { setFeedback((c) => [{ ...entry, id: Date.now(), motherId: selectedMother.id }, ...c]); setScreen("profile"); }} />}
