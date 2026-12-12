@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, facilities, type MessageDto, type MotherDto, type ReferralDto } from "./api";
 import { AlertBar, useReferralAlerts } from "./components/Alerts";
 import { AppBar } from "./components/AppBar";
@@ -268,6 +268,13 @@ function App() {
   const referrals = useMemo(() => [...pending, ...serverRefs], [pending, serverRefs]);
 
   const role = membership?.role ?? "NURSING";
+  // The receiving desk works from incoming referrals, so it opens there once after signing in.
+  const landed = useRef<string | null>(null);
+  useEffect(() => {
+    if (!signedIn || !session || landed.current === session.user.id) return;
+    landed.current = session.user.id;
+    if (role === "CLINICAL") setScreen("referrals");
+  }, [signedIn, session, role]);
   const facilityId = membership?.facilityId ?? "";
   const alerts = useReferralAlerts(serverRefs, facilityId, signedIn && role !== "ADMIN");
   const selectedMother = mothers.find((m) => m.id === selectedMotherId) ?? mothers[0];
@@ -314,7 +321,8 @@ function App() {
     postnatal: { title: "Postnatal follow-up", back: "profile" }, sms: { title: "Message log", back: "profile" }, kin: { title: "Next of kin", back: "profile" },
     signin: { title: "Mama Care" }, admin: { title: "Admin" },
   } as const)[screen];
-  if (!selectedMother) return <div className="app"><main className="main"><p className="muted">{offline ? "Offline: no cached mothers on this phone yet." : "Loading…"}</p></main></div>;
+  // Only the very first load waits. A facility with no mothers of its own (a receiving hospital) is a normal state, not a loading one.
+  if (!selectedMother && motherQ.isPending && !offline && !cache.mothers) return <div className="app"><main className="main"><p className="muted">Loading…</p></main></div>;
 
   return (
     <div className="app app--staff">
@@ -339,9 +347,9 @@ function App() {
             onRecordHb={async (value) => { await sync.recordObservation(flagQ.data!.motherId, { id: uuidv7(), idemKey: uuidv7(), code: "HB", value, unit: "g/dL", clientTime: new Date().toISOString() }); await qc.invalidateQueries(); setScreen("profile"); }}
             onReferral={() => setScreen("create")} />
         )}
-        {screen === "delivery" && <DeliveryRecord mother={selectedMother} defaultPlace={membership.facilityName} onBack={() => setScreen("profile")} onSave={(req) => sync.recordDelivery(selectedMother.id, req)} />}
+        {selectedMother && screen === "delivery" && <DeliveryRecord mother={selectedMother} defaultPlace={membership.facilityName} onBack={() => setScreen("profile")} onSave={(req) => sync.recordDelivery(selectedMother.id, req)} />}
         {screen === "register" && <RegisterMother offline={offline} onBack={() => setScreen("mothers")} onSubmit={(req) => sync.registerMother(req)} onOpenExisting={(id) => openMother(id)} />}
-        {screen === "profile" && (
+        {selectedMother && screen === "profile" && (
           <Profile mother={selectedMother} visit={selectedMother.visit} role="Clinician"
             husband={husbands[selectedMother.id] ?? { name: selectedMother.kin, phone: selectedMother.phone }}
             sharing={kinSharing[selectedMother.id] ?? { referral: true, facility: true, urgency: true, instructions: true, reminders: true }}
@@ -351,11 +359,11 @@ function App() {
             onUpdateHusband={(d) => setHusbands((c) => ({ ...c, [selectedMother.id]: d }))}
             onBack={() => setScreen("mothers")} onGo={setScreen} />
         )}
-        {screen === "anc" && (
+        {selectedMother && screen === "anc" && (
           <AncForm mother={selectedMother} onBack={() => setScreen("profile")} onReferral={() => setScreen("create")}
             onSave={(observations) => sync.saveVisit(selectedMother.id, observations)} />
         )}
-        {screen === "create" && (
+        {selectedMother && screen === "create" && (
           <CreateReferral mother={selectedMother} fromFacilityId={facilityId} offline={offline}
             onSend={async (form) => {
               const id = await sync.createReferral({ motherId: selectedMother.id, fromFacilityId: facilityId, toFacilityId: form.toFacilityId, reason: form.reason, urgency: form.urgency });
@@ -379,10 +387,10 @@ function App() {
         {screen === "referralDetail" && selectedReferralId && (
           <ReferralDetail id={selectedReferralId} onAcknowledge={async () => { await sync.acknowledge(selectedReferralId); await qc.invalidateQueries(); setScreen("referrals"); }} />
         )}
-        {screen === "postnatal" && <Postnatal mother={selectedMother} onBack={() => setScreen("profile")} onSubmit={(entry) => { setFeedback((c) => [{ ...entry, id: Date.now(), motherId: selectedMother.id }, ...c]); setScreen("profile"); }} />}
-        {screen === "sms" && <SmsPreview mother={selectedMother} messages={msgQ.data ?? []} offline={offline} language={language} setLanguage={setLanguage} onBack={() => setScreen("profile")} />}
+        {selectedMother && screen === "postnatal" && <Postnatal mother={selectedMother} onBack={() => setScreen("profile")} onSubmit={(entry) => { setFeedback((c) => [{ ...entry, id: Date.now(), motherId: selectedMother.id }, ...c]); setScreen("profile"); }} />}
+        {selectedMother && screen === "sms" && <SmsPreview mother={selectedMother} messages={msgQ.data ?? []} offline={offline} language={language} setLanguage={setLanguage} onBack={() => setScreen("profile")} />}
         {screen === "inbox" && <Inbox feedback={feedback} mothers={mothers} onOpen={(id) => openMother(id)} />}
-        {screen === "kin" && <NextOfKinView mother={selectedMother} referral={referrals.find((r) => r.motherId === selectedMother.id)} sharing={kinSharing[selectedMother.id] ?? { referral: true, facility: true, urgency: true, instructions: true, reminders: true }} language={language} standalone={false} onBack={() => setScreen("profile")} />}
+        {selectedMother && screen === "kin" && <NextOfKinView mother={selectedMother} referral={referrals.find((r) => r.motherId === selectedMother.id)} sharing={kinSharing[selectedMother.id] ?? { referral: true, facility: true, urgency: true, instructions: true, reminders: true }} language={language} standalone={false} onBack={() => setScreen("profile")} />}
         {screen === "settings" && <Settings language={language} setLanguage={setLanguage} pendingCount={pending.length} onSyncNow={() => void sync.syncNow()} onInbox={() => setScreen("inbox")} inboxCount={feedback.length} onSignOut={signOut} nameOf={(id) => mothers.find((m) => m.id === id)?.name ?? "Mother"} />}
       </main>
       </div>
