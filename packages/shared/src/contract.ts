@@ -86,6 +86,125 @@ export const messageWire = z.object({
   reason: z.string().optional(),
 });
 
+
+// ---------- Registration (screens B1 to B4) ----------
+export const riskFactorWire = z.enum(['PREVIOUS_CAESAREAN', 'MULTIPLES', 'CHRONIC_HYPERTENSION', 'SICKLE_CELL', 'OTHER']);
+export const languageWire = z.enum(['en', 'lg', 'nyn']);
+
+export const registerMotherRequest = z
+  .object({
+    id,
+    idemKey: z.string().min(8),
+    facilityId: id,
+    name: z.string().min(1),
+    dateOfBirth: z.string().date().optional(),
+    estimatedAge: z.number().int().min(10).max(60).optional(),
+    village: z.string().min(1),
+    phone: z.string().min(7).optional(),
+    languageCode: languageWire,
+    lmp: z.string().date().optional(),
+    edd: z.string().date(),
+    gravida: z.number().int().min(1),
+    parity: z.number().int().min(0),
+    bloodGroup: z.string().optional(),
+    riskFactors: z.array(riskFactorWire),
+    /** Recorded separately per purpose, with who obtained it (REG-10). */
+    consent: z.object({
+      smsMother: z.boolean(),
+      shareWithKin: z.boolean(),
+      postnatalFollowUp: z.boolean(),
+      readAloud: z.boolean(),
+      recordedBy: z.string().min(1),
+    }),
+    /** Exactly two: the spouse or partner and a second caretaker (REG-7). */
+    nextOfKin: z
+      .array(z.object({ name: z.string().min(1), phone: z.string().min(7), relationship: z.string().min(1) }))
+      .length(2),
+    /** Required when the mother is under 18 (REG-13); never delays an emergency referral. */
+    guardian: z.object({ name: z.string().min(1), phone: z.string().min(7), relationship: z.string().min(1) }).optional(),
+    clientTime: iso,
+  })
+  .refine((m) => m.dateOfBirth || m.estimatedAge, { message: 'dateOfBirth or estimatedAge is required' });
+
+export const duplicateCheckRequest = z.object({
+  name: z.string().min(1),
+  village: z.string().min(1),
+  dateOfBirth: z.string().date().optional(),
+  estimatedAge: z.number().int().optional(),
+  phone: z.string().optional(),
+});
+
+export const duplicateCandidateWire = z.object({
+  motherId: id,
+  motherCode: z.string(),
+  name: z.string(),
+  score: z.number().int().min(0).max(100),
+  band: z.enum(['STRONG', 'POSSIBLE']),
+  ageYears: z.number().int(),
+  village: z.string(),
+  phoneEnds: z.string(),
+  lastSeenFacility: z.string(),
+  lastSeenAt: iso,
+  edd: z.string(),
+});
+
+// ---------- Admin console (page 3) ----------
+export const adminDashboardWire = z.object({
+  referralsSent: z.object({ total: z.number().int(), today: z.number().int() }),
+  ackUnder60s: z.object({ count: z.number().int(), pct: z.number().int() }),
+  openEscalating: z.number().int(),
+  unresolvedHbFlags: z.object({ flags: z.number().int(), mothers: z.number().int() }),
+  unsentOfflineItems: z.object({ items: z.number().int(), devices: z.number().int() }),
+  escalatingNow: z.array(
+    z.object({
+      referralId: id, mother: z.string(), from: z.string(), to: z.string(),
+      level: z.number().int(), levelLabel: z.string(), nextDueAt: iso,
+    }),
+  ),
+  facilityActivity: z.array(z.object({ facilityId: id, name: z.string(), referrals: z.number().int() })),
+  needsAttention: z.array(z.object({ type: z.enum(['DEVICES_PENDING', 'DUPLICATE', 'INVITED_NOT_SIGNED_IN']), label: z.string() })),
+});
+
+export const userStatusWire = z.enum(['ACTIVE', 'INVITED', 'DISABLED']);
+export const adminUserWire = z.object({
+  id: z.string(), name: z.string(), staffId: z.string(), facilityId: id, facilityName: z.string(),
+  roleLabel: z.string(), status: userStatusWire, lastActiveAt: iso.nullable(),
+});
+export const inviteUserRequest = z.object({
+  name: z.string().min(1), phone: z.string().min(7), facilityId: id, role: roleWire,
+});
+
+export const deviceStatusWire = z.enum(['PENDING', 'APPROVED', 'REVOKED']);
+export const adminDeviceWire = z.object({
+  id: z.string(), code: z.string(), label: z.string(), userName: z.string(), facilityName: z.string(),
+  firstSeenAt: iso, lastSyncAt: iso.nullable(), status: deviceStatusWire, wipedAt: iso.optional(),
+});
+
+export const chainTypeWire = z.enum(['URGENT', 'ROUTINE', 'MENTAL_HEALTH']);
+export const chainWire = z.object({
+  facilityId: id,
+  type: chainTypeWire,
+  levels: z
+    .array(
+      z.object({
+        level: z.number().int().min(1),
+        label: z.string().min(1),
+        place: z.string(),
+        channels: z.array(z.enum(['PUSH', 'SMS', 'CALL'])).min(1),
+        offsetSeconds: z.number().int().min(0),
+      }),
+    )
+    .min(1),
+  repeatEverySeconds: z.number().int().min(10),
+  acknowledgeBySms: z.boolean(),
+  widenRecipients: z.boolean(),
+  capPerRecipient: z.number().int().positive().nullable(),
+});
+
+export const auditEntryWire = z.object({
+  id: z.string(), at: iso, user: z.string(), action: z.string(), record: z.string(), device: z.string(), result: z.string(),
+});
+
 export const createReferralRequest = z.object({
   id,
   idemKey: z.string().min(8),
@@ -113,6 +232,18 @@ export const ROUTES = {
   'POST /referrals/:id/close': { request: closeRequest, response: referralWire },
   'POST /mothers/:id/visits': { request: saveVisitRequest, response: motherWire },
   'GET /mothers/:id/messages': { response: z.array(messageWire) },
+  'POST /mothers': { request: registerMotherRequest, response: motherWire },
+  'POST /mothers/duplicate-check': { request: duplicateCheckRequest, response: z.array(duplicateCandidateWire) },
+  'GET /admin/dashboard': { response: adminDashboardWire },
+  'GET /admin/users': { response: z.array(adminUserWire) },
+  'POST /admin/users': { request: inviteUserRequest, response: adminUserWire },
+  'GET /admin/devices': { response: z.array(adminDeviceWire) },
+  'POST /admin/devices/:id/approve': { response: adminDeviceWire },
+  'POST /admin/devices/:id/deny': { response: adminDeviceWire },
+  'POST /admin/devices/:id/revoke': { response: adminDeviceWire },
+  'GET /admin/chains/:facilityId/:type': { response: chainWire },
+  'PUT /admin/chains/:facilityId/:type': { request: chainWire, response: chainWire },
+  'GET /admin/audit': { response: z.array(auditEntryWire) },
 } as const;
 
 export type RouteKey = keyof typeof ROUTES;
@@ -120,6 +251,13 @@ export type MotherWire = z.infer<typeof motherWire>;
 export type ReferralWire = z.infer<typeof referralWire>;
 export type MessageWire = z.infer<typeof messageWire>;
 export type SessionWire = z.infer<typeof sessionWire>;
+export type RegisterMotherRequest = z.infer<typeof registerMotherRequest>;
+export type DuplicateCandidateWire = z.infer<typeof duplicateCandidateWire>;
+export type AdminDashboardWire = z.infer<typeof adminDashboardWire>;
+export type AdminUserWire = z.infer<typeof adminUserWire>;
+export type AdminDeviceWire = z.infer<typeof adminDeviceWire>;
+export type ChainWire = z.infer<typeof chainWire>;
+export type AuditEntryWire = z.infer<typeof auditEntryWire>;
 
 /**
  * Throws with readable issues when a request or response body does not match the contract.
