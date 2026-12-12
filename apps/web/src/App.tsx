@@ -21,13 +21,14 @@ import { RegisterMother } from "./screens/Register";
 import { AncForm, FlagList } from "./screens/Anc";
 import { CreateReferral, ReferralDetail, ReferralsScreen, Tracker } from "./screens/Referrals";
 import { Settings } from "./screens/Settings";
-import { FamilyApp, FamilySignIn, type FamilySession } from "./screens/family/Family";
-import { SignIn, Unlock } from "./screens/SignIn";
+import { FamilyApp, type FamilySession } from "./screens/family/Family";
+import { Unlock } from "./screens/SignIn";
 import { useApp } from "./state/app";
 import { loadPendingReferrals, useSync } from "./state/sync";
 import { db } from "./lib/storage/db";
 import type { TimelineEntryWire } from "@mama-care/shared";
 import { Landing } from "./redesign/Landing";
+import { FamilySignInPage, StaffSignIn } from "./redesign/SignInPage";
 import { NurseWorkspace } from "./redesign/NurseWorkspace";
 import "./redesign/redesign.css";
 
@@ -302,8 +303,8 @@ function App() {
   if (!signedIn) {
     if (entry === "landing") return <Landing onStaff={() => setEntry("staff")} onFamily={() => setEntry("family")} />;
     return entry === "family"
-      ? <div className="app app--pink"><main className="main main--signin"><FamilySignIn onSignedIn={setFamily} onStaff={() => setEntry("staff")} /></main></div>
-      : <div className="app"><main className="main main--signin"><SignIn onFamily={() => setEntry("family")} /></main></div>;
+      ? <FamilySignInPage onSignedIn={setFamily} onStaff={() => setEntry("staff")} onHome={() => setEntry("landing")} />
+      : <StaffSignIn onFamily={() => setEntry("family")} onHome={() => setEntry("landing")} />;
   }
   if (locked || !key) return <div className="app"><main className="main main--signin"><Unlock /></main></div>;
   if (needsFacility) return <div className="app"><main className="main main--signin"><ChooseFacility /></main></div>;
