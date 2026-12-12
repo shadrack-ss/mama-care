@@ -1,3 +1,4 @@
+import { observationCodeWire, QUALITATIVE_RESULTS, SENSITIVE_CODES, type ObservationCode, type ResultWire } from '@mama-care/shared';
 import type { MotherWire, Prisma } from './types';
 
 /** Everything needed to render one mother as `motherWire`, loaded in one query. */
@@ -44,6 +45,33 @@ export function latestObservation(obs: ObservationRow[], code: string): Observat
 }
 
 const num = (v: string | null | undefined) => (v == null || v === '' || Number.isNaN(Number(v)) ? null : Number(v));
+
+/** One stored observation as the contract's resultWire: numeric codes carry value, qualitative ones qualitative. */
+export function toResultWire(o: ObservationRow): ResultWire {
+  const code = o.code as ObservationCode;
+  const recorded = o.resultStatus === 'RECORDED';
+  const qualitative = !!QUALITATIVE_RESULTS[code];
+  return {
+    code,
+    value: recorded && !qualitative ? num(o.value) : null,
+    qualitative: recorded && qualitative ? (o.value as ResultWire['qualitative']) : null,
+    unit: o.unit,
+    status: o.resultStatus,
+    at: o.clientTime.toISOString(),
+  };
+}
+
+/** Latest result per known test. `includeSensitive: false` drops HIV and syphilis (CLAUDE.md rule 9). */
+export function latestResults(ep: EpisodeRow | undefined, includeSensitive: boolean): ResultWire[] {
+  const obs = allObservations(ep);
+  const out: ResultWire[] = [];
+  for (const code of observationCodeWire.options) {
+    if (!includeSensitive && SENSITIVE_CODES.includes(code)) continue;
+    const o = latestObservation(obs, code);
+    if (o) out.push(toResultWire(o));
+  }
+  return out;
+}
 
 export function dueStatus(ep: EpisodeRow | undefined, now = new Date()): MotherWire['dueStatus'] {
   if (!ep || ep.status !== 'ACTIVE') return 'ON_TRACK';
@@ -100,5 +128,10 @@ export function toMotherWire(m: MotherRow, now = new Date()): MotherWire {
     lastContactAt: lastContact ? lastContact.toISOString() : null,
     flags: (ep?.riskFlags ?? []).map(toFlagWire),
     ...(ep?.delivery ? { delivered: { at: ep.delivery.deliveredAt.toISOString(), mode: ep.delivery.mode } } : {}),
+    careId: m.careId,
+    nationalId: m.nationalId,
+    ancCardNo: m.ancCardNo,
+    // Staff at her own facility see every result, sensitive ones included; the route checks that.
+    latestResults: latestResults(ep, true),
   };
 }

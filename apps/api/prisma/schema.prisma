@@ -156,6 +156,8 @@ model Mother {
   facilityId    String    @map("facility_id") @db.Uuid
   /// Human-readable code per facility, server-assigned (decision O4), e.g. M-0231.
   code          String
+  /// Mama Care ID on her card, unique across every facility (e.g. MC-7F3A-91C2). Exact-match lookup only.
+  careId        String    @unique @map("care_id")
   bloodGroup    String?   @map("blood_group")
   /// External identifiers are optional and never keys (REG-2).
   nationalId    String?   @map("national_id")
@@ -183,6 +185,7 @@ model Mother {
   @@unique([facilityId, code])
   @@index([facilityId, syncSeq])
   @@index([facilityId, name, village])
+  @@index([nationalId])
   @@map("mother")
 }
 

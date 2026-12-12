@@ -1,4 +1,4 @@
-# API contract (v2)
+# API contract (v2.4)
 
 **The source of truth is `packages/shared/src/contract.ts`** (zod schemas and the `ROUTES` registry). This file explains it. If they disagree, the schema wins and this file is fixed in the same PR. v2 reshapes the contract around a real server after the backend owner's review: it is database-shaped, not screen-shaped.
 
@@ -43,6 +43,7 @@ There is **no device approval**: the administrator already controls who can acce
 |---|---|---|
 | `GET /mothers` **(schema)** | Array of `motherWire`. Filters (`due`, `overdue`, `flagged`, search) are applied on the phone from `dueStatus` and `flags`, so no query params are required | demo |
 | `POST /mothers` **(schema)** | `registerMotherRequest`: identity, pregnancy (`lmp` and/or `edd`: if `edd` is given the server keeps it, otherwise it computes LMP + 280 days), consent per purpose, **exactly two** next of kin, `guardian` when under 18 (never delays an emergency referral). Creates the mother, pregnancy episode and consent rows in one transaction. Returns `motherWire` | demo |
+| `POST /mothers/lookup` **(schema)** | **v2.4.** `{ identifier }`: her **Mama Care ID** (`MC-XXXX-XXXX`, on her card) or **national ID**, exact match only, at **any** facility. For a mother who arrives without a referral. Returns `motherSummaryWire[]`: identity, facility, weeks, blood group, latest BP and Hb, latest results **without** HIV or syphilis, and flags. No visit history. NURSING or CLINICAL anywhere; ADMIN alone gets `403`. POST so the identifier never sits in a URL. Every lookup is audited (without the identifier) | demo |
 | `POST /mothers/duplicate-check` **(schema)** | Candidates with a score and band. Never merges | later |
 | `GET /home/summary` **(schema)** | `{ counts: { dueToday, overdue, flagged }, referralInProgress?, today[] }`. The phone's own "unsent" count is local and not part of this | demo |
 | `GET /mothers/:id/timeline` **(schema)** | Referrals, ANC contacts, flags, reminders, delivery | later |
@@ -54,8 +55,27 @@ There is **no device approval**: the administrator already controls who can acce
 
 | Route | Notes | Priority |
 |---|---|---|
-| `POST /mothers/:id/visits` **(schema)** | An ANC contact is **observations only**: `{ id, idemKey, observations: [{ code: BP_SYSTOLIC / BP_DIASTOLIC / HB / WEIGHT_KG, value?, unit?, resultStatus }], clientTime }`. The request is strict: a client-sent `flags` field is rejected. The server re-runs the shared risk rules and is the authority; it returns the updated `motherWire` with the flags it computed | demo |
-| `POST /mothers/:id/observations` **(schema)** | A late result (for example Hb). A recorded Hb resolves an `UNRESOLVED` Hb flag | demo |
+| `POST /mothers/:id/visits` **(schema)** | An ANC contact is **observations only**: `{ id, idemKey, observations: [{ code, value?, qualitative?, unit?, resultStatus }], clientTime }`. The request is strict: a client-sent `flags` field is rejected. The server re-runs the shared risk rules and is the authority; it returns the updated `motherWire` with the flags it computed | demo |
+| `POST /mothers/:id/observations` **(schema)** | A late result (for example Hb, or an HIV or syphilis lab result): `value` or `qualitative` as for visits. A recorded Hb resolves an `UNRESOLVED` Hb flag | demo |
+
+**Tests an ANC contact can record (v2.4).** `observationCodeWire`; units default from `OBSERVATION_UNITS`.
+
+| Code | Result | Unit |
+|---|---|---|
+| `BP_SYSTOLIC`, `BP_DIASTOLIC` | `value` | mmHg |
+| `HB` | `value` | g/dL |
+| `WEIGHT_KG` | `value` | kg |
+| `HIV` **(sensitive)** | `qualitative`: `NEGATIVE` / `POSITIVE` | |
+| `SYPHILIS` **(sensitive)** | `qualitative`: `NEGATIVE` / `POSITIVE` | |
+| `URINE_PROTEIN` | `qualitative`: `NEGATIVE` / `TRACE` / `PLUS_1` / `PLUS_2` / `PLUS_3` | |
+| `BLOOD_GLUCOSE` | `value` | mmol/L |
+| `IPTP_DOSE`, `TETANUS_DOSE` | `value`: which dose was given (1, 2, 3...) | dose |
+| `FETAL_HEART_RATE` | `value` | bpm |
+| `FUNDAL_HEIGHT_CM` | `value` | cm |
+
+Every result has a `resultStatus`; `PENDING` and `NOT_PERFORMED` carry no value. Sending a number for a qualitative test (or the reverse) is a `400`. `motherWire.latestResults` and the referral `payload.results` carry the latest result per test as `resultWire` `{ code, value, qualitative, unit, status, at }`.
+
+**Sensitive results (HIV, syphilis)** are shown to staff at her facility and travel in the encrypted referral payload to the receiving clinician. They never appear in SMS or push, the family view, a lookup summary or audit detail (`SENSITIVE_CODES`). The risk rules do not yet act on the v2.4 tests: adding rules for them is a clinical decision for after the pitch.
 | `GET /flags/:id` **(schema)**, `POST /flags/:id/acknowledge` **(schema)** | Flag detail; acknowledge has an **empty body**, the server records who from the token. Flags inform; the clinician decides (RISK-8) | later |
 | `POST /mothers/:id/delivery` **(schema)** | One delivery or outcome event. Saving starts the postnatal schedule | later |
 
@@ -142,6 +162,8 @@ Always private, whatever she shares: diagnoses, test results, mood answers, addr
 `POST /referrals` currently takes `actorId` in the body and has no `reason`, and the controller trusts the body for identity. Per this contract it takes `motherId` and `reason`, derives the episode and payload, and gets the actor from the token.
 
 ## Change log
+
+- v2.4: mother identifiers and more ANC tests. Every mother gets a **Mama Care ID** (`careId`, `MC-XXXX-XXXX`, unique across facilities); registration takes optional `nationalId` and `ancCardNo`. New `POST /mothers/lookup` finds a mother at any facility by exact ID and returns a summary without sensitive results. Observations add `HIV`, `SYPHILIS`, `URINE_PROTEIN` (qualitative) and `BLOOD_GLUCOSE`, `IPTP_DOSE`, `TETANUS_DOSE`, `FETAL_HEART_RATE`, `FUNDAL_HEIGHT_CM`. `motherWire` adds `careId`, `nationalId`, `ancCardNo`, `latestResults` (optional in the schema until the web mock fills them; the server always sends them). The referral payload adds `results` and `mother.careId`. HIV and syphilis are sensitive (CLAUDE.md rule 9).
 
 - v2.1: `GET /referrals` rows carry `motherName` and `motherAge`; `GET /referrals/:id` returns `referralDetailWire` with the clinical `payload` (`referralPayloadWire`). Blood requirement pre-alert (REF-4), interventions and medications are still to add.
 - v2.3: **device approval removed** (no `/devices/me`, no `/admin/devices*`, no `session.device`, no `DEVICES_PENDING`). Access is controlled by users and roles per facility.

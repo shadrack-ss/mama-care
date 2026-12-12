@@ -1,5 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { OBSERVATION_UNITS } from '@mama-care/shared';
 import type {
+  MotherSummaryWire,
   HomeSummaryWire,
   MessageWire,
   MotherWire,
@@ -9,16 +11,27 @@ import type {
   RegisterMotherRequest,
   TimelineEntryWire,
 } from '@mama-care/shared';
+import { randomBytes } from 'node:crypto';
 import { uuidv7 } from 'uuidv7';
 import { AuditService } from '../audit/audit.service';
 import { CARE_ROLES, facilitiesWith, requireRole, type AuthUser } from '../auth/current-user';
 import { PrismaService } from '../prisma/prisma.service';
-import { ageYears, kampalaDate, motherInclude, toMotherWire } from './mother-view';
+import { ageYears, kampalaDate, latestResults, motherInclude, toMotherWire } from './mother-view';
 import { RiskService, type ObstetricHistory } from './risk.service';
 import { eddFromLmp, pncDates, remainingAncDates } from './schedule';
 import type { Tx } from './types';
 
-const UNITS: Record<string, string> = { BP_SYSTOLIC: 'mmHg', BP_DIASTOLIC: 'mmHg', HB: 'g/dL', WEIGHT_KG: 'kg' };
+const UNITS: Record<string, string> = OBSERVATION_UNITS as Record<string, string>;
+
+/** A stored result: the number as text, or the qualitative answer (POSITIVE, PLUS_2...). */
+const storedValue = (o: { value?: number; qualitative?: string }) =>
+  o.qualitative !== undefined ? o.qualitative : o.value !== undefined ? String(o.value) : null;
+
+/** Mama Care ID: MC- and 8 hex digits, unique across facilities (checked by the unique index). */
+export function newCareId(): string {
+  const h = randomBytes(4).toString('hex').toUpperCase();
+  return `MC-${h.slice(0, 4)}-${h.slice(4)}`;
+}
 const DAY = 864e5;
 
 @Injectable()
@@ -44,6 +57,61 @@ export class MothersService {
   }
 
   /** Loads a mother the user may see (care role at her facility), or throws 404/403. */
+  /**
+   * Find a mother registered at ANY facility by an exact Mama Care ID or national ID (v2.4), for a
+   * mother who arrives without a referral. Any NURSING or CLINICAL user may look up; they get a
+   * short summary with no sensitive results and no history. Every lookup is audited, matched or not,
+   * without the identifier itself (it is personal data).
+   */
+  async lookup(user: AuthUser, identifier: string): Promise<MotherSummaryWire[]> {
+    const facilities = facilitiesWith(user, CARE_ROLES);
+    if (!facilities.length) throw new ForbiddenException('Requires NURSING or CLINICAL at a facility');
+    const raw = identifier.trim();
+    const byCareId = /^MC-[0-9A-F]{4}-[0-9A-F]{4}$/i.test(raw);
+    const rows = await this.prisma.mother.findMany({
+      where: byCareId ? { careId: raw.toUpperCase(), duplicateOfId: null } : { nationalId: raw, duplicateOfId: null },
+      include: motherInclude,
+      take: 5,
+    });
+    const names = new Map(
+      (await this.prisma.facility.findMany({ where: { id: { in: rows.map((r) => r.facilityId) } }, select: { id: true, name: true } })).map((f) => [f.id, f.name] as const),
+    );
+    await this.prisma.$transaction((tx) =>
+      this.audit.append(tx, {
+        actorId: user.id,
+        facilityId: facilities[0],
+        action: 'mother.lookup',
+        entity: 'mother',
+        entityId: rows.length === 1 ? rows[0]!.id : undefined,
+        detail: { by: byCareId ? 'careId' : 'nationalId', matched: rows.length, motherIds: rows.map((r) => r.id) },
+      }),
+    );
+    const now = new Date();
+    return rows.map((m) => {
+      const ep = m.episodes[0];
+      const wire = toMotherWire(m, now);
+      const lmp = ep ? ep.edd.getTime() - 280 * 864e5 : 0;
+      return {
+        motherId: m.id,
+        careId: m.careId,
+        code: m.code,
+        name: m.name,
+        ageYears: ageYears(m, now),
+        village: m.village,
+        facilityId: m.facilityId,
+        facilityName: names.get(m.facilityId) ?? '',
+        gestationalWeeks: ep?.status === 'ACTIVE' ? Math.round(((now.getTime() - lmp) / (7 * 864e5)) * 10) / 10 : null,
+        edd: ep ? wire.edd : null,
+        bloodGroup: m.bloodGroup,
+        latestBp: wire.latestBp,
+        latestHb: wire.latestHb,
+        results: latestResults(ep, false),
+        flags: wire.flags,
+        lastContactAt: wire.lastContactAt,
+      };
+    });
+  }
+
   private async authorised(user: AuthUser, motherId: string) {
     const m = await this.prisma.mother.findUnique({ where: { id: motherId }, select: { id: true, facilityId: true } });
     if (!m) throw new NotFoundException('Mother not found');
@@ -96,6 +164,7 @@ export class MothersService {
           id: req.id, idemKey: req.idemKey, facilityId: req.facilityId, code, name: req.name.trim(),
           dateOfBirth: dob, estimatedAge: req.estimatedAge ?? null, village: req.village.trim(),
           phone: req.phone ?? null, languageCode: req.languageCode, bloodGroup: req.bloodGroup ?? null,
+          careId: await uniqueCareId(tx), nationalId: req.nationalId?.trim() ?? null, ancCardNo: req.ancCardNo?.trim() ?? null,
           clientTime,
         },
       });
@@ -176,7 +245,7 @@ export class MothersService {
         await tx.observation.create({
           data: {
             id: uuidv7(), contactId: req.id, facilityId: m.facilityId, code: o.code,
-            value: o.resultStatus === 'RECORDED' && o.value !== undefined ? String(o.value) : null,
+            value: o.resultStatus === 'RECORDED' ? storedValue(o) : null,
             unit: o.unit ?? UNITS[o.code] ?? null, resultStatus: o.resultStatus, recordedBy: user.id,
             clientTime, idemKey: `${req.idemKey}:obs:${i}`,
           },
@@ -221,7 +290,7 @@ export class MothersService {
       await tx.observation.create({
         data: {
           id: req.id, idemKey: req.idemKey, contactId: contact.id, facilityId: m.facilityId, code: req.code,
-          value: String(req.value), unit: req.unit ?? UNITS[req.code] ?? null, resultStatus: 'RECORDED',
+          value: storedValue(req), unit: req.unit ?? UNITS[req.code] ?? null, resultStatus: 'RECORDED',
           recordedBy: user.id, clientTime: new Date(req.clientTime),
         },
       });
@@ -367,4 +436,12 @@ export async function nextMotherCode(tx: Tx, facilityId: string): Promise<string
     SELECT MAX(CAST(SUBSTRING(code FROM 3) AS INTEGER)) AS n FROM mother
     WHERE facility_id = ${facilityId}::uuid AND code ~ '^M-[0-9]+$'`;
   return `M-${String((rows[0]?.n ?? 0) + 1).padStart(4, '0')}`;
+}
+
+/** A fresh Mama Care ID not yet used (8 hex digits: a clash is rare, but checked). */
+export async function uniqueCareId(tx: Tx): Promise<string> {
+  for (;;) {
+    const id = newCareId();
+    if (!(await tx.mother.findUnique({ where: { careId: id }, select: { id: true } }))) return id;
+  }
 }

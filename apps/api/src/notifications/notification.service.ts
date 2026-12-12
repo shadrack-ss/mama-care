@@ -24,7 +24,7 @@ export interface OutboundMessage {
 }
 
 /** Words that must never appear in an SMS or push body (MSG-11): no conditions, results or risk. */
-const BANNED = /\b(anaemi|anemi|haemoglobin|hemoglobin|\bhb\b|pressure|pre-?eclampsia|eclampsia|sickle|hiv|risk|high-risk|flag|diagnos|bleed|haemorrhage|stillbirth)/i;
+const BANNED = /\b(anaemi|anemi|haemoglobin|hemoglobin|\bhb\b|pressure|pre-?eclampsia|eclampsia|sickle|hiv|syphilis|positive|risk|high-risk|flag|diagnos|bleed|haemorrhage|stillbirth)/i;
 
 /**
  * The single sender for every message (MSG-1, SDD 7.2). For the demo the provider is a mock:

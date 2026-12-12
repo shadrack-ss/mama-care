@@ -20,6 +20,8 @@ Offline-first PWA + NestJS/PostgreSQL backend for maternal care coordination at 
 6. **Escalation state lives in the database**, never in memory. Timers come from the server; the clock is injectable for tests.
 7. **Clinical thresholds are provisional** (`packages/shared/src/risk/default-rules.ts`). Do not present them as validated.
 8. Secrets come from environment variables, never the repo. `.env` is git-ignored.
+9. **HIV and syphilis results are sensitive** (`SENSITIVE_CODES` in `contract.ts`). Staff at her facility see them, and they travel in the encrypted referral payload to the receiving clinician. Never put them in SMS or push, the family view, a cross-facility lookup summary, or audit detail.
+10. **A mother is found at another facility only by an exact identifier** (Mama Care ID `MC-XXXX-XXXX` or national ID) through `POST /mothers/lookup`, which returns a summary and is audited. No name search or browsing across facilities, and records are never merged automatically.
 
 ## Commands
 ```bash

@@ -249,7 +249,7 @@ describe("home, flags, delivery, timeline and device routes match the wire contr
     assertContract("POST /flags/:id/acknowledge", "response", ack);
     expect(ack).toMatchObject({ status: "ACKNOWLEDGED", acknowledgedBy: "Dr. Okello" });
 
-    const obs = { id: uid("r", 950), idemKey: "idem-obs-950", code: "HB", value: 10.8, unit: "g/dL", clientTime: new Date(now).toISOString() };
+    const obs = { id: uid("r", 950), idemKey: "idem-obs-950", code: "HB" as const, value: 10.8, unit: "g/dL", clientTime: new Date(now).toISOString() };
     assertContract("POST /mothers/:id/observations", "request", obs);
     const after = await api.recordObservation(body.motherId, obs);
     assertContract("POST /mothers/:id/observations", "response", after);

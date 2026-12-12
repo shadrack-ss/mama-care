@@ -42,7 +42,7 @@ export class RiskService {
       observations: ep.contacts.flatMap((c) =>
         c.observations.map((o) => ({
           code: o.code,
-          value: o.value == null || o.value === '' ? null : Number(o.value),
+          value: o.value == null || o.value === '' || Number.isNaN(Number(o.value)) ? null : Number(o.value),
           unit: o.unit ?? undefined,
           resultStatus: o.resultStatus,
           recordedAt: o.clientTime.toISOString(),
