@@ -73,6 +73,7 @@ enum ConsentPurpose {
   STORE_DATA
   SMS_MOTHER
   SMS_KIN
+  POSTNATAL_FOLLOW_UP
 }
 
 enum Channel {
@@ -95,23 +96,27 @@ model Facility {
   escalationChain Json          @default("[]") @map("escalation_chain")
   lastSyncAt      DateTime?     @map("last_sync_at")
 
-  roles          UserFacilityRole[]
-  referralsFrom  Referral[]         @relation("ReferralFrom")
-  referralsTo    Referral[]         @relation("ReferralTo")
+  roles         UserFacilityRole[]
+  chains        EscalationChain[]
+  referralsFrom Referral[]         @relation("ReferralFrom")
+  referralsTo   Referral[]         @relation("ReferralTo")
 
   @@map("facility")
 }
 
 model User {
-  id           String   @id @db.Uuid
+  id           String    @id @db.Uuid
   /// Sign-in identifier alongside phone (build plan: staff ID or phone + passphrase).
-  staffId      String   @unique @map("staff_id")
+  staffId      String    @unique @map("staff_id")
   name         String
   /// Used to authenticate SMS acknowledgements; only registered numbers are accepted (SDD 7.1).
-  phone        String?  @unique
-  passwordHash String   @map("password_hash")
-  locked       Boolean  @default(false)
-  createdAt    DateTime @default(now()) @map("created_at")
+  phone        String?   @unique
+  passwordHash String    @map("password_hash")
+  locked       Boolean   @default(false)
+  /// ACTIVE | INVITED | DISABLED (contract userStatusWire).
+  status       String    @default("ACTIVE")
+  lastActiveAt DateTime? @map("last_active_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
 
   roles   UserFacilityRole[]
   devices Device[]
@@ -132,12 +137,12 @@ model UserFacilityRole {
 }
 
 model Device {
-  id        String    @id @db.Uuid
-  userId    String    @map("user_id") @db.Uuid
-  approvedBy String?  @map("approved_by") @db.Uuid
-  pushSubscription Json? @map("push_subscription")
-  revokedAt DateTime? @map("revoked_at")
-  createdAt DateTime  @default(now()) @map("created_at")
+  id               String    @id @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  approvedBy       String?   @map("approved_by") @db.Uuid
+  pushSubscription Json?     @map("push_subscription")
+  revokedAt        DateTime? @map("revoked_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
 
   user User @relation(fields: [userId], references: [id])
 
@@ -145,20 +150,23 @@ model Device {
 }
 
 model Mother {
-  id           String    @id @db.Uuid
-  facilityId   String    @map("facility_id") @db.Uuid
+  id            String    @id @db.Uuid
+  facilityId    String    @map("facility_id") @db.Uuid
+  /// Human-readable code per facility, server-assigned (decision O4), e.g. M-0231.
+  code          String
+  bloodGroup    String?   @map("blood_group")
   /// External identifiers are optional and never keys (REG-2).
-  nationalId   String?   @map("national_id")
-  ugNumber     String?   @map("ug_number")
-  ancCardNo    String?   @map("anc_card_no")
-  name         String
-  dateOfBirth  DateTime? @map("date_of_birth") @db.Date
-  estimatedAge Int?      @map("estimated_age")
-  village      String
-  phone        String?
-  languageCode String    @map("language_code")
+  nationalId    String?   @map("national_id")
+  ugNumber      String?   @map("ug_number")
+  ancCardNo     String?   @map("anc_card_no")
+  name          String
+  dateOfBirth   DateTime? @map("date_of_birth") @db.Date
+  estimatedAge  Int?      @map("estimated_age")
+  village       String
+  phone         String?
+  languageCode  String    @map("language_code")
   /// Probable duplicate linked by an administrator, never merged automatically (REG-12).
-  duplicateOfId String?  @map("duplicate_of_id") @db.Uuid
+  duplicateOfId String?   @map("duplicate_of_id") @db.Uuid
 
   clientTime       DateTime @map("client_time")
   serverReceivedAt DateTime @default(now()) @map("server_received_at")
@@ -170,6 +178,7 @@ model Mother {
   consents  Consent[]
   episodes  PregnancyEpisode[]
 
+  @@unique([facilityId, code])
   @@index([facilityId, syncSeq])
   @@index([facilityId, name, village])
   @@map("mother")
@@ -199,17 +208,17 @@ model NextOfKin {
 
 /// Append-only: one row per purpose; revocation is a new row, never an update (SDD 4, 5.4).
 model Consent {
-  id         String         @id @db.Uuid
-  motherId   String         @map("mother_id") @db.Uuid
-  nextOfKinId String?       @map("next_of_kin_id") @db.Uuid
-  facilityId String         @map("facility_id") @db.Uuid
-  purpose    ConsentPurpose
-  granted    Boolean
-  grantedAt  DateTime       @map("granted_at")
-  grantedBy  String         @map("granted_by") @db.Uuid
+  id              String         @id @db.Uuid
+  motherId        String         @map("mother_id") @db.Uuid
+  nextOfKinId     String?        @map("next_of_kin_id") @db.Uuid
+  facilityId      String         @map("facility_id") @db.Uuid
+  purpose         ConsentPurpose
+  granted         Boolean
+  grantedAt       DateTime       @map("granted_at")
+  grantedBy       String         @map("granted_by") @db.Uuid
   /// Who consented: the mother, a parent/guardian, or another lawful basis (REG-13).
-  consentingParty String    @default("MOTHER") @map("consenting_party")
-  revokedAt  DateTime?      @map("revoked_at")
+  consentingParty String         @default("MOTHER") @map("consenting_party")
+  revokedAt       DateTime?      @map("revoked_at")
 
   clientTime       DateTime @map("client_time")
   serverReceivedAt DateTime @default(now()) @map("server_received_at")
@@ -224,16 +233,16 @@ model Consent {
 }
 
 model PregnancyEpisode {
-  id         String        @id @db.Uuid
-  motherId   String        @map("mother_id") @db.Uuid
-  facilityId String        @map("facility_id") @db.Uuid
-  edd        DateTime      @db.Date
-  gravida    Int
-  para       Int
+  id               String        @id @db.Uuid
+  motherId         String        @map("mother_id") @db.Uuid
+  facilityId       String        @map("facility_id") @db.Uuid
+  edd              DateTime      @db.Date
+  gravida          Int
+  para             Int
   /// previous caesarean, stillbirth/neonatal death, complications, blood group, chronic conditions
-  obstetricHistory Json    @map("obstetric_history")
-  riskLevel  RiskLevel     @default(NONE) @map("risk_level")
-  status     EpisodeStatus @default(ACTIVE)
+  obstetricHistory Json          @map("obstetric_history")
+  riskLevel        RiskLevel     @default(NONE) @map("risk_level")
+  status           EpisodeStatus @default(ACTIVE)
 
   clientTime       DateTime @map("client_time")
   serverReceivedAt DateTime @default(now()) @map("server_received_at")
@@ -302,14 +311,14 @@ model Observation {
 
 /// Own table, separate access policy and field-level encryption (MH-10, ADM-9).
 model Screening {
-  id         String  @id @db.Uuid
-  contactId  String  @map("contact_id") @db.Uuid
-  facilityId String  @map("facility_id") @db.Uuid
-  instrument String
-  version    String
+  id               String  @id @db.Uuid
+  contactId        String  @map("contact_id") @db.Uuid
+  facilityId       String  @map("facility_id") @db.Uuid
+  instrument       String
+  version          String
   /// Encrypted per field with keys held outside the database.
-  responsesEnc Bytes @map("responses_enc")
-  score      Int
+  responsesEnc     Bytes   @map("responses_enc")
+  score            Int
   thresholdCrossed Boolean @map("threshold_crossed")
 
   clientTime       DateTime @map("client_time")
@@ -325,18 +334,22 @@ model Screening {
 }
 
 model RiskFlag {
-  id           String    @id @db.Uuid
-  episodeId    String    @map("episode_id") @db.Uuid
-  facilityId   String    @map("facility_id") @db.Uuid
-  ruleCode     String    @map("rule_code")
-  ruleVersion  String    @map("rule_version")
-  severity     RiskLevel
+  id             String    @id @db.Uuid
+  episodeId      String    @map("episode_id") @db.Uuid
+  facilityId     String    @map("facility_id") @db.Uuid
+  ruleCode       String    @map("rule_code")
+  ruleVersion    String    @map("rule_version")
+  severity       RiskLevel
   /// FINDING or UNRESOLVED (missing required result, RISK-4)
-  kind         String
-  evidence     Json
-  raisedAt     DateTime  @map("raised_at")
-  shownTo      String[]  @map("shown_to")
-  acknowledgedBy String? @map("acknowledged_by") @db.Uuid
+  kind           String
+  message        String    @default("")
+  /// OPEN | ACKNOWLEDGED | RESOLVED. Resolved when a later evaluation no longer raises it.
+  status         String    @default("OPEN")
+  resolvedAt     DateTime? @map("resolved_at")
+  evidence       Json
+  raisedAt       DateTime  @map("raised_at")
+  shownTo        String[]  @map("shown_to")
+  acknowledgedBy String?   @map("acknowledged_by") @db.Uuid
   acknowledgedAt DateTime? @map("acknowledged_at")
 
   serverReceivedAt DateTime @default(now()) @map("server_received_at")
@@ -350,15 +363,15 @@ model RiskFlag {
 }
 
 model Delivery {
-  id         String       @id @db.Uuid
-  episodeId  String       @unique @map("episode_id") @db.Uuid
-  facilityId String       @map("facility_id") @db.Uuid
-  mode       DeliveryMode
-  bloodLossMl Int?        @map("blood_loss_ml")
-  place      String
-  attendantId String      @map("attendant_id") @db.Uuid
-  deliveredAt DateTime    @map("delivered_at")
-  complications Json      @default("[]")
+  id            String       @id @db.Uuid
+  episodeId     String       @unique @map("episode_id") @db.Uuid
+  facilityId    String       @map("facility_id") @db.Uuid
+  mode          DeliveryMode
+  bloodLossMl   Int?         @map("blood_loss_ml")
+  place         String
+  attendantId   String       @map("attendant_id") @db.Uuid
+  deliveredAt   DateTime     @map("delivered_at")
+  complications Json         @default("[]")
 
   clientTime       DateTime @map("client_time")
   serverReceivedAt DateTime @default(now()) @map("server_received_at")
@@ -374,12 +387,12 @@ model Delivery {
 }
 
 model Newborn {
-  id         String @id @db.Uuid
-  deliveryId String @map("delivery_id") @db.Uuid
-  facilityId String @map("facility_id") @db.Uuid
-  sex        String
-  birthWeightG Int? @map("birth_weight_g")
-  outcome    String
+  id           String @id @db.Uuid
+  deliveryId   String @map("delivery_id") @db.Uuid
+  facilityId   String @map("facility_id") @db.Uuid
+  sex          String
+  birthWeightG Int?   @map("birth_weight_g")
+  outcome      String
 
   clientTime       DateTime @map("client_time")
   serverReceivedAt DateTime @default(now()) @map("server_received_at")
@@ -399,6 +412,11 @@ model Referral {
   fromFacilityId String        @map("from_facility_id") @db.Uuid
   toFacilityId   String        @map("to_facility_id") @db.Uuid
   urgency        Urgency
+  /// The referring clinician's free-text reason; also the payload summary.
+  reason         String
+  createdBy      String        @map("created_by") @db.Uuid
+  /// The escalation chain as it was when the referral started; running referrals keep it.
+  chain          Json          @default("{}")
   state          ReferralState @default(CREATED)
   /// Short code carried in SMS and push; no clinical content (MSG-11).
   referenceCode  String        @unique @map("reference_code")
@@ -415,12 +433,12 @@ model Referral {
   syncSeq          BigInt   @default(autoincrement()) @map("sync_seq")
   idemKey          String   @unique @map("idem_key")
 
-  episode        PregnancyEpisode @relation(fields: [episodeId], references: [id])
-  fromFacility   Facility         @relation("ReferralFrom", fields: [fromFacilityId], references: [id])
-  toFacility     Facility         @relation("ReferralTo", fields: [toFacilityId], references: [id])
-  payload        ReferralPayload?
+  episode         PregnancyEpisode @relation(fields: [episodeId], references: [id])
+  fromFacility    Facility         @relation("ReferralFrom", fields: [fromFacilityId], references: [id])
+  toFacility      Facility         @relation("ReferralTo", fields: [toFacilityId], references: [id])
+  payload         ReferralPayload?
   escalationSteps EscalationStep[]
-  notifications  Notification[]
+  notifications   Notification[]
 
   @@index([toFacilityId, state])
   @@index([fromFacilityId, syncSeq])
@@ -460,43 +478,111 @@ model EscalationStep {
 }
 
 model Notification {
-  id           String    @id @db.Uuid
-  referralId   String?   @map("referral_id") @db.Uuid
-  facilityId   String    @map("facility_id") @db.Uuid
-  channel      Channel
-  recipient    String
-  templateCode String    @map("template_code")
-  templateVersion Int    @map("template_version")
+  id               String    @id @db.Uuid
+  referralId       String?   @map("referral_id") @db.Uuid
+  motherId         String?   @map("mother_id") @db.Uuid
+  facilityId       String    @map("facility_id") @db.Uuid
+  channel          Channel
+  recipient        String
+  /// Who it went to, as the message log shows it: Mother, Next of kin, Receiving desk.
+  recipientLabel   String    @default("Receiving desk") @map("recipient_label")
+  /// The rendered text. Never a name, diagnosis or risk level (MSG-11).
+  body             String    @default("")
+  templateCode     String    @map("template_code")
+  templateVersion  Int       @map("template_version")
   /// Unique per step and recipient so a repeated step never double-sends.
-  idemKey      String    @unique @map("idem_key")
-  deliveryStatus String  @default("QUEUED") @map("delivery_status")
+  idemKey          String    @unique @map("idem_key")
+  deliveryStatus   String    @default("QUEUED") @map("delivery_status")
   /// Why a message was not sent, e.g. missing consent (MSG-10).
-  suppressedReason String? @map("suppressed_reason")
-  sentAt       DateTime? @map("sent_at")
-  deliveredAt  DateTime? @map("delivered_at")
-  acknowledgedAt DateTime? @map("acknowledged_at")
+  suppressedReason String?   @map("suppressed_reason")
+  sentAt           DateTime? @map("sent_at")
+  deliveredAt      DateTime? @map("delivered_at")
+  acknowledgedAt   DateTime? @map("acknowledged_at")
 
   referral Referral? @relation(fields: [referralId], references: [id])
 
   @@index([facilityId, deliveryStatus])
+  @@index([motherId])
   @@map("notification")
+}
+
+/// Escalation chain per facility and referral type (ADM-5); `config` is contract chainWire.
+model EscalationChain {
+  facilityId String   @map("facility_id") @db.Uuid
+  type       String
+  version    Int      @default(1)
+  config     Json
+  updatedBy  String?  @map("updated_by") @db.Uuid
+  updatedAt  DateTime @default(now()) @map("updated_at")
+
+  facility Facility @relation(fields: [facilityId], references: [id])
+
+  @@id([facilityId, type])
+  @@map("escalation_chain")
 }
 
 /// Append-only and hash-chained: each entry stores the hash of the previous one (ADM-3).
 model AuditEntry {
-  id        BigInt   @id @default(autoincrement())
-  at        DateTime @default(now())
-  actorId   String?  @map("actor_id") @db.Uuid
-  deviceId  String?  @map("device_id") @db.Uuid
-  facilityId String? @map("facility_id") @db.Uuid
-  action    String
-  entity    String
-  entityId  String?  @map("entity_id")
+  id         BigInt   @id @default(autoincrement())
+  at         DateTime @default(now())
+  actorId    String?  @map("actor_id") @db.Uuid
+  deviceId   String?  @map("device_id") @db.Uuid
+  facilityId String?  @map("facility_id") @db.Uuid
+  action     String
+  entity     String
+  entityId   String?  @map("entity_id")
   /// Identifiers and field names only; never clinical content (SDD 8.4).
-  detail    Json     @default("{}")
-  prevHash  String   @map("prev_hash")
-  hash      String
+  detail     Json     @default("{}")
+  prevHash   String   @map("prev_hash")
+  hash       String
 
   @@index([entity, entityId])
   @@map("audit_entry")
+}
+
+/// One pending family sign-in code per phone (contract section 8). Only a keyed hash is stored;
+/// the code expires after 10 minutes and is deleted after 5 wrong tries or one success.
+model FamilyCode {
+  /// Last 9 digits of the phone, so +256 700 000 013 and 0700 000 013 are the same number.
+  phoneKey  String   @id @map("phone_key")
+  codeHash  String   @map("code_hash")
+  attempts  Int      @default(0)
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("family_code")
+}
+
+/// The mother's choices about what her next of kin sees. No row means the defaults.
+model FamilySharing {
+  motherId     String   @id @map("mother_id") @db.Uuid
+  referral     Boolean
+  facility     Boolean
+  urgency      Boolean
+  instructions Boolean
+  reminders    Boolean
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("family_sharing")
+}
+
+/// A mother's own check-in or help request. SELF-REPORTED: never a clinician observation (MH-9, APP-7).
+model SelfReport {
+  id               String   @id @db.Uuid
+  motherId         String   @map("mother_id") @db.Uuid
+  facilityId       String   @map("facility_id") @db.Uuid
+  /// MOOD, SYMPTOM or HELP.
+  kind             String
+  recovery         Json     @default("[]")
+  answers          Json     @default("[]")
+  symptoms         Json     @default("[]")
+  note             String?
+  /// For HELP: who was told, as returned to the app.
+  told             Json     @default("[]")
+  clientTime       DateTime @map("client_time")
+  serverReceivedAt DateTime @default(now()) @map("server_received_at")
+  idemKey          String   @unique @map("idem_key")
+
+  @@index([motherId, serverReceivedAt])
+  @@map("self_report")
 }

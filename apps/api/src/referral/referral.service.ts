@@ -1,149 +1,351 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import {
-  DEFAULT_ESCALATION_CHAIN,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+import {
   InvalidTransitionError,
   dueAt,
+  needsEscalation,
   transition,
+  type ChainWire,
+  type CloseRequest,
+  type ReferralDetailWire,
+  type ReferralPayloadWire,
   type ReferralState,
+  type ReferralWire,
 } from '@mama-care/shared';
+import type { createReferralRequest, ReferralStreamEvent } from '@mama-care/shared';
+
 import { randomInt } from 'node:crypto';
+import { Observable } from 'rxjs';
 import { uuidv7 } from 'uuidv7';
 import { AuditService } from '../audit/audit.service';
-import { encryptField } from '../common/field-crypto';
+import { CARE_ROLES, facilitiesWith, hasRole, requireRole, type AuthUser } from '../auth/current-user';
+import { decryptField, encryptField } from '../common/field-crypto';
+import { ageYears } from '../mothers/mother-view';
+import { buildObstetricPayload } from '../mothers/obstetric-payload';
+import type { Tx } from '../mothers/types';
+import { NotificationService, TEMPLATES } from '../notifications/notification.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { ChainsService } from './chains.service';
 
-export interface CreateReferralInput {
-  /** Client-generated UUIDv7 (REG-11). */
-  id: string;
-  idemKey: string;
-  episodeId: string;
-  fromFacilityId: string;
-  toFacilityId: string;
-  urgency: 'ROUTINE' | 'URGENT' | 'EMERGENCY';
-  createdAt: string;
-  payloadType: string;
-  schemaVersion: number;
-  /** Opaque to this service: it never reads maternal fields (SRS C4). */
-  payload: unknown;
-  actorId: string;
-  deviceId?: string;
-}
+export type CreateReferralRequest = ReturnType<typeof createReferralRequest.parse>;
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no look-alikes
 const newReferenceCode = () =>
   Array.from({ length: 6 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
+
+const referralInclude = {
+  episode: { select: { motherId: true, mother: { select: { name: true, dateOfBirth: true, estimatedAge: true } } } },
+  escalationSteps: true,
+} as const;
+
+type ReferralRow = Awaited<ReturnType<PrismaService['referral']['findUniqueOrThrow']>> & {
+  episode: { motherId: string; mother: { name: string; dateOfBirth: Date | null; estimatedAge: number | null } };
+  escalationSteps: { level: number; cycle: number; dueAt: Date; firedAt: Date | null; cancelledAt: Date | null }[];
+};
 
 @Injectable()
 export class ReferralService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly chains: ChainsService,
+    private readonly notify: NotificationService,
   ) {}
 
+  // ---------- wire mapping ----------
+
+  private async names(ids: (string | null)[]): Promise<Map<string, string>> {
+    const wanted = [...new Set(ids.filter((x): x is string => !!x))];
+    if (!wanted.length) return new Map();
+    const rows = await this.prisma.user.findMany({ where: { id: { in: wanted } }, select: { id: true, name: true } });
+    return new Map(rows.map((r) => [r.id, r.name]));
+  }
+
+  /** Escalation position from server state: the highest level fired in the latest cycle. */
+  private toWire(r: ReferralRow, names: Map<string, string>): ReferralWire {
+    const running = needsEscalation(r.state as ReferralState);
+    const fired = r.escalationSteps.filter((s) => s.firedAt).sort((a, b) => b.cycle - a.cycle || b.level - a.level)[0];
+    const pending = r.escalationSteps
+      .filter((s) => !s.firedAt && !s.cancelledAt)
+      .sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime())[0];
+    return {
+      id: r.id,
+      motherId: r.episode.motherId,
+      motherName: r.episode.mother.name,
+      motherAge: ageYears(r.episode.mother),
+      fromFacilityId: r.fromFacilityId,
+      toFacilityId: r.toFacilityId,
+      reason: r.reason,
+      urgency: r.urgency,
+      state: r.state as ReferralState,
+      referenceCode: r.referenceCode,
+      dispatchedAt: (r.dispatchedAt ?? r.serverReceivedAt).toISOString(),
+      ...(r.acknowledgedAt ? { acknowledgedAt: r.acknowledgedAt.toISOString() } : {}),
+      ...(r.acknowledgedBy ? { acknowledgedBy: names.get(r.acknowledgedBy) ?? 'Unknown user' } : {}),
+      ...(r.closureReason ? { closedReason: r.closureReason } : {}),
+      level: running ? fired?.level ?? 1 : null,
+      cycle: fired?.cycle ?? (running ? 1 : 0),
+      nextDueAt: running && pending ? pending.dueAt.toISOString() : null,
+    };
+  }
+
+  private async one(id: string): Promise<ReferralRow> {
+    const r = await this.prisma.referral.findUnique({ where: { id }, include: referralInclude });
+    if (!r) throw new NotFoundException('Referral not found');
+    return r as ReferralRow;
+  }
+
+  async wire(id: string): Promise<ReferralWire> {
+    const r = await this.one(id);
+    return this.toWire(r, await this.names([r.acknowledgedBy]));
+  }
+
+  /** Sending or receiving facility, any care role. */
+  private requireParty(user: AuthUser, r: { fromFacilityId: string; toFacilityId: string }) {
+    if (!hasRole(user, r.fromFacilityId, CARE_ROLES) && !hasRole(user, r.toFacilityId, CARE_ROLES)) {
+      throw new ForbiddenException('Only the sending or receiving facility can see this referral');
+    }
+  }
+
+  // ---------- live stream ----------
+
   /**
-   * Accept a referral. T0 is now (server time, SDD 7.1). The referral, its payload and
-   * every level-1 escalation step are written in ONE transaction so a crash cannot
-   * leave a referral without timers.
+   * Emits a `referral` event for each visible referral on connect, then again whenever its state,
+   * level, cycle, next due time or acknowledger changes. Polls the database every second (the
+   * worker's own resolution) so the stream needs no extra infrastructure; the escalation state
+   * itself stays in the database (CLAUDE.md rule 6).
    */
-  async create(input: CreateReferralInput) {
-    const existing = await this.prisma.referral.findUnique({ where: { idemKey: input.idemKey } });
-    if (existing) return existing; // retried push returns the earlier answer (SDD 5.2)
+  stream(user: AuthUser, everyMs = Number(process.env.STREAM_POLL_MS ?? 1000)): Observable<{ type: string; data: ReferralStreamEvent }> {
+    return new Observable((sub) => {
+      const last = new Map<string, string>();
+      let busy = false;
+      let stopped = false;
+      const tick = async () => {
+        if (busy || stopped) return;
+        busy = true;
+        try {
+          for (const r of await this.list(user)) {
+            const event: ReferralStreamEvent = {
+              id: r.id,
+              state: r.state,
+              level: r.level,
+              cycle: r.cycle,
+              nextDueAt: r.nextDueAt,
+              ...(r.acknowledgedBy ? { acknowledgedBy: r.acknowledgedBy } : {}),
+            };
+            const key = JSON.stringify(event);
+            if (last.get(r.id) !== key) {
+              last.set(r.id, key);
+              sub.next({ type: 'referral', data: event });
+            }
+          }
+        } catch (e) {
+          sub.error(e);
+        } finally {
+          busy = false;
+        }
+      };
+      void tick();
+      const timer = setInterval(() => void tick(), everyMs);
+      return () => {
+        stopped = true;
+        clearInterval(timer);
+      };
+    });
+  }
+
+  // ---------- reads ----------
+
+  async list(user: AuthUser, direction?: string): Promise<ReferralWire[]> {
+    const facilities = facilitiesWith(user, CARE_ROLES);
+    if (!facilities.length) throw new ForbiddenException('Requires NURSING or CLINICAL at a facility');
+    const where =
+      direction === 'in'
+        ? { toFacilityId: { in: facilities } }
+        : direction === 'out'
+          ? { fromFacilityId: { in: facilities } }
+          : { OR: [{ toFacilityId: { in: facilities } }, { fromFacilityId: { in: facilities } }] };
+    const rows = (await this.prisma.referral.findMany({ where, include: referralInclude, orderBy: { serverReceivedAt: 'desc' } })) as ReferralRow[];
+    const names = await this.names(rows.map((r) => r.acknowledgedBy));
+    return rows.map((r) => this.toWire(r, names));
+  }
+
+  /** Detail with the decrypted payload, for the sending and receiving facility only. Audited (REF-10). */
+  async detail(user: AuthUser, id: string): Promise<ReferralDetailWire> {
+    const r = await this.one(id);
+    this.requireParty(user, r);
+    const p = await this.prisma.referralPayload.findUnique({ where: { referralId: id } });
+    if (!p) throw new NotFoundException('Referral payload not found');
+    const payload = decryptField<ReferralPayloadWire>(p.bodyEnc);
+    await this.prisma.$transaction((tx) =>
+      this.audit.append(tx, { actorId: user.id, facilityId: r.toFacilityId, action: 'referral.view_payload', entity: 'referral', entityId: id }),
+    );
+    return { ...this.toWire(r, await this.names([r.acknowledgedBy])), payload };
+  }
+
+  // ---------- create ----------
+
+  /**
+   * Accept a referral. T0 is now (server time, SDD 7.1). The referral, its encrypted payload, the
+   * chain snapshot and every first-cycle escalation step are written in ONE transaction, so a crash
+   * cannot leave a referral without timers. Next of kin with consent get a no-detail SMS (MSG-13).
+   */
+  async create(user: AuthUser, req: CreateReferralRequest): Promise<ReferralWire> {
+    requireRole(user, req.fromFacilityId, CARE_ROLES);
+    const again = await this.prisma.referral.findFirst({ where: { OR: [{ idemKey: req.idemKey }, { id: req.id }] } });
+    if (again) return this.wire(again.id); // a replayed outbox entry returns the earlier answer
+    if (req.fromFacilityId === req.toFacilityId) throw new UnprocessableEntityException('Refer to a different facility');
+
+    const mother = await this.prisma.mother.findUnique({ where: { id: req.motherId }, select: { facilityId: true } });
+    if (!mother) throw new NotFoundException('Mother not found');
+    if (mother.facilityId !== req.fromFacilityId) throw new ForbiddenException('The mother is not registered at the sending facility');
+    const [from, to] = await Promise.all([
+      this.prisma.facility.findUnique({ where: { id: req.fromFacilityId } }),
+      this.prisma.facility.findUnique({ where: { id: req.toFacilityId } }),
+    ]);
+    if (!from || !to) throw new NotFoundException('Facility not found');
 
     const t0 = new Date();
-    return this.prisma.$transaction(async (tx) => {
-      const referral = await tx.referral.create({
+    await this.prisma.$transaction(async (tx) => {
+      const { episodeId, payload } = await buildObstetricPayload(tx, req.motherId, req.reason, user.name, t0);
+      const chain = await this.chains.forReferral(tx, req.toFacilityId, req.urgency);
+      const referenceCode = await this.uniqueCode(tx);
+
+      await tx.referral.create({
         data: {
-          id: input.id,
-          idemKey: input.idemKey,
-          episodeId: input.episodeId,
-          fromFacilityId: input.fromFacilityId,
-          toFacilityId: input.toFacilityId,
-          urgency: input.urgency,
+          id: req.id,
+          idemKey: req.idemKey,
+          episodeId,
+          fromFacilityId: req.fromFacilityId,
+          toFacilityId: req.toFacilityId,
+          urgency: req.urgency,
+          reason: req.reason,
+          createdBy: user.id,
+          chain: chain as unknown as object,
           state: 'DISPATCHED',
-          referenceCode: newReferenceCode(),
-          createdAt: new Date(input.createdAt),
+          referenceCode,
+          createdAt: new Date(req.createdAt),
           dispatchedAt: t0,
         },
       });
       await tx.referralPayload.create({
         data: {
           id: uuidv7(),
-          referralId: referral.id,
-          facilityId: input.toFacilityId,
-          payloadType: input.payloadType,
-          schemaVersion: input.schemaVersion,
-          bodyEnc: encryptField(input.payload),
+          referralId: req.id,
+          facilityId: req.toFacilityId,
+          payloadType: payload.payloadType,
+          schemaVersion: payload.schemaVersion,
+          bodyEnc: encryptField(payload),
         },
       });
       await tx.escalationStep.createMany({
-        data: DEFAULT_ESCALATION_CHAIN.map((l) => ({
-          id: uuidv7(),
-          referralId: referral.id,
-          level: l.level,
-          cycle: 1,
-          dueAt: dueAt(t0, l.offsetSeconds),
+        data: chain.levels.map((l) => ({
+          id: uuidv7(), referralId: req.id, level: l.level, cycle: 1, dueAt: dueAt(t0, l.offsetSeconds),
         })),
       });
+      await this.notifyKin(tx, req.motherId, req.fromFacilityId, req.id, to.name, referenceCode);
       await this.audit.append(tx, {
-        actorId: input.actorId,
-        deviceId: input.deviceId,
-        facilityId: input.fromFacilityId,
+        actorId: user.id,
+        facilityId: req.fromFacilityId,
         action: 'referral.create',
         entity: 'referral',
-        entityId: referral.id,
-        detail: { toFacilityId: input.toFacilityId, urgency: input.urgency },
+        entityId: req.id,
+        detail: { toFacilityId: req.toFacilityId, urgency: req.urgency, referenceCode },
       });
-      return referral;
     });
+    return this.wire(req.id);
   }
 
-  /** Anyone in the chain may acknowledge; the first acknowledgement cancels every pending step (REF-7). */
-  async acknowledge(referralId: string, actorId: string, via: 'APP' | 'SMS', deviceId?: string) {
-    return this.moveTo(referralId, 'ACKNOWLEDGED', actorId, deviceId, async (tx) => {
-      await tx.referral.update({
-        where: { id: referralId },
-        data: { acknowledgedAt: new Date(), acknowledgedBy: actorId },
+  private async uniqueCode(tx: Tx): Promise<string> {
+    for (let i = 0; i < 10; i++) {
+      const code = newReferenceCode();
+      if (!(await tx.referral.findUnique({ where: { referenceCode: code } }))) return code;
+    }
+    throw new Error('Could not allocate a referral reference code');
+  }
+
+  /** Next of kin hear that she was referred and where, never why (MSG-13). Consent is re-read now (MSG-10). */
+  private async notifyKin(tx: Tx, motherId: string, facilityId: string, referralId: string, toName: string, code: string) {
+    const kin = await tx.nextOfKin.findMany({ where: { motherId }, include: { consents: { where: { purpose: 'SMS_KIN' }, orderBy: { grantedAt: 'desc' } } } });
+    for (const k of kin) {
+      const c = k.consents[0];
+      const consented = !!c && c.granted && !c.revokedAt;
+      await this.notify.send(tx, {
+        facilityId,
+        referralId,
+        motherId,
+        channel: 'SMS',
+        recipient: k.phone,
+        recipientLabel: 'Next of kin',
+        templateCode: 'KIN_REFERRED',
+        body: TEMPLATES.kinReferred(toName, code),
+        idemKey: `${referralId}:kin:${k.id}`,
+        ...(consented ? {} : { suppressedReason: 'No SMS consent recorded for this next of kin' }),
       });
-      await tx.escalationStep.updateMany({
-        where: { referralId, firedAt: null, cancelledAt: null },
-        data: { cancelledAt: new Date() },
-      });
+    }
+  }
+
+  // ---------- events ----------
+
+  /** Anyone in the chain, or a clinician at the receiving facility, may acknowledge (REF-7). */
+  async acknowledge(user: AuthUser, id: string, via: 'APP' | 'SMS' = 'APP'): Promise<ReferralWire> {
+    const r = await this.one(id);
+    const chain = r.chain as unknown as ChainWire;
+    const inChain = (chain.levels ?? []).some((l) => l.userIds.includes(user.id));
+    if (!inChain && !hasRole(user, r.toFacilityId, ['CLINICAL'])) {
+      throw new ForbiddenException('Only the receiving facility or the escalation chain can acknowledge');
+    }
+    await this.moveTo(id, 'ACKNOWLEDGED', user.id, async (tx) => {
+      await tx.referral.update({ where: { id }, data: { acknowledgedAt: new Date(), acknowledgedBy: user.id } });
+      await this.cancelPending(tx, id);
     }, { via });
+    return this.wire(id);
+  }
+
+  async arrive(user: AuthUser, id: string): Promise<ReferralWire> {
+    const r = await this.one(id);
+    requireRole(user, r.toFacilityId, CARE_ROLES);
+    await this.moveTo(id, 'ARRIVED', user.id, async () => undefined);
+    return this.wire(id);
   }
 
   /** Closing is human: who and why are recorded (SDD 7.1, REF-11). */
-  async close(
-    referralId: string,
-    outcome: 'CLOSED' | 'CLOSED_NOT_ARRIVED' | 'CLOSED_UNACKNOWLEDGED',
-    actorId: string,
-    reason: string,
-    deviceId?: string,
-  ) {
-    if (!reason.trim()) throw new BadRequestException('A reason is required to close a referral');
-    return this.moveTo(referralId, outcome, actorId, deviceId, async (tx) => {
-      await tx.referral.update({
-        where: { id: referralId },
-        data: { closedAt: new Date(), closedBy: actorId, closureReason: reason },
-      });
-      await tx.escalationStep.updateMany({
-        where: { referralId, firedAt: null, cancelledAt: null },
-        data: { cancelledAt: new Date() },
-      });
-    });
+  async close(user: AuthUser, id: string, req: CloseRequest): Promise<ReferralWire> {
+    const r = await this.one(id);
+    const receiver = hasRole(user, r.toFacilityId, CARE_ROLES);
+    const sender = hasRole(user, r.fromFacilityId, CARE_ROLES);
+    // The sender may close a referral nobody acknowledged; everything else is the receiving facility's call.
+    if (!receiver && !(sender && req.outcome === 'CLOSED_UNACKNOWLEDGED')) {
+      throw new ForbiddenException('Only the receiving facility can close this referral');
+    }
+    const reason = [req.result, req.note].filter(Boolean).join(' · ') || req.outcome;
+    await this.moveTo(id, req.outcome, user.id, async (tx) => {
+      await tx.referral.update({ where: { id }, data: { closedAt: new Date(), closedBy: user.id, closureReason: reason } });
+      await this.cancelPending(tx, id);
+    }, { outcome: req.outcome });
+    return this.wire(id);
   }
 
+  private cancelPending(tx: Tx, referralId: string) {
+    return tx.escalationStep.updateMany({ where: { referralId, firedAt: null, cancelledAt: null }, data: { cancelledAt: new Date() } });
+  }
+
+  /** Row-locked state change through the shared state machine; a repeat of the current state is a no-op. */
   private async moveTo(
     referralId: string,
     to: ReferralState,
     actorId: string,
-    deviceId: string | undefined,
-    sideEffects: (tx: Parameters<Parameters<PrismaService['$transaction']>[0]>[0]) => Promise<void>,
+    sideEffects: (tx: Tx) => Promise<unknown>,
     detail: Record<string, string> = {},
   ) {
-    return this.prisma.$transaction(async (tx) => {
-      // Lock the row so concurrent acknowledgements/closures serialise.
-      const rows = await tx.$queryRaw<{ state: ReferralState; from_facility_id: string }[]>`
-        SELECT state, from_facility_id FROM referral WHERE id = ${referralId}::uuid FOR UPDATE`;
+    await this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ state: ReferralState; to_facility_id: string }[]>`
+        SELECT state, to_facility_id FROM referral WHERE id = ${referralId}::uuid FOR UPDATE`;
       const row = rows[0];
       if (!row) throw new NotFoundException('Referral not found');
       let next: ReferralState;
@@ -153,19 +355,17 @@ export class ReferralService {
         if (e instanceof InvalidTransitionError) throw new ConflictException(e.message);
         throw e;
       }
-      if (next === row.state) return tx.referral.findUniqueOrThrow({ where: { id: referralId } }); // duplicate: no-op
+      if (next === row.state) return; // duplicate: no-op
       await tx.referral.update({ where: { id: referralId }, data: { state: next } });
       await sideEffects(tx);
       await this.audit.append(tx, {
         actorId,
-        deviceId,
-        facilityId: row.from_facility_id,
+        facilityId: row.to_facility_id,
         action: `referral.${next.toLowerCase()}`,
         entity: 'referral',
         entityId: referralId,
         detail,
       });
-      return tx.referral.findUniqueOrThrow({ where: { id: referralId } });
     });
   }
 }
