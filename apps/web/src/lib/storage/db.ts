@@ -24,6 +24,8 @@ export interface OutboxRow {
   clientTime: string;
   priority: 0 | 1;
   attempts: number;
+  /** The server's reason when it refused this entry (not a network failure). Never patient detail: error codes and messages only. */
+  lastError?: string;
 }
 
 export interface MetaRow {

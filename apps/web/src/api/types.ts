@@ -43,6 +43,8 @@ export type ReferralDto = Omit<ReferralWire, "dispatchedAt" | "acknowledgedAt" |
   nextDueAt: number | null;
   /** Local-only: true while the referral is still in the phone's outbox. */
   notYetSent?: boolean;
+  /** Local-only: why the server refused it, when it did (as opposed to no network). */
+  sendError?: string;
 };
 
 /** A referral with its clinical payload: opened on arrival by the receiving clinician (REF-10). */

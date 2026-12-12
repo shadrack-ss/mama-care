@@ -33,6 +33,9 @@ const LANGS = ['en', 'lg', 'nyn'] as const;
 const BLOOD = ['O+', 'A+', 'B+', 'AB+', 'O-'];
 const DAY = 864e5;
 
+/** UUID-shaped, stable across reseeds; matches uid("f", n) in apps/web/src/api/ids.ts. */
+export const demoFacilityId = (n: number) => `01900066-0000-7000-8000-${String(n).padStart(12, '0')}`;
+
 export async function seedDemo(prisma: PrismaClient): Promise<{ facilities: number; users: number; mothers: number }> {
   const now = new Date();
   // Wipe in dependency order so the seed is a one-click reset.
@@ -48,8 +51,10 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ facilities: numb
   ]);
 
   const fac: Record<string, string> = {};
-  for (const f of FACILITIES) {
-    const id = uuidv7();
+  for (const [i, f] of FACILITIES.entries()) {
+    // Fixed ids, the same as the web app's facility list (apps/web/src/api/seed.ts), so a referral
+    // picked from that list names a facility the server knows. Reseeding keeps them stable.
+    const id = demoFacilityId(i + 1);
     fac[f.code] = id;
     await prisma.facility.create({ data: { id, mohFacilityCode: f.code, name: f.name, level: f.level } });
   }

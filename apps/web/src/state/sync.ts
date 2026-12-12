@@ -110,7 +110,7 @@ export async function loadPendingReferrals(key: DataKey): Promise<ReferralDto[]>
     out.push({
       id: v.id, motherId: v.motherId, motherName: "Mother", motherAge: 0, fromFacilityId: v.fromFacilityId, toFacilityId: v.toFacilityId,
       reason: v.reason, urgency: v.urgency, state: "QUEUED", referenceCode: "------",
-      dispatchedAt: v.createdAt, level: null, cycle: 0, nextDueAt: null, notYetSent: true,
+      dispatchedAt: v.createdAt, level: null, cycle: 0, nextDueAt: null, notYetSent: true, sendError: r.lastError,
     });
   }
   return out;

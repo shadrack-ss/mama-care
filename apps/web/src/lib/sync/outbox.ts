@@ -66,6 +66,8 @@ export async function pushOutbox(send: (rows: OutboxRow[]) => Promise<EntryResul
             await db.outbox.delete(row.seq!);
             await db.records.update(row.entityId, { syncState: 'ACCEPTED' });
           } else {
+            // Refused by the server: keep it (nothing is lost) but record why, so the screen can say so.
+            await db.outbox.update(row.seq!, { lastError: res.reason ?? 'Refused by the server', attempts: row.attempts + 1 });
             await db.records.update(row.entityId, { syncState: 'NEEDS_ATTENTION' });
           }
         }
