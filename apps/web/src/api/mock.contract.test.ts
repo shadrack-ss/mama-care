@@ -165,3 +165,53 @@ describe("registration and admin routes match the wire contract", () => {
     expect(r.level).toBe(2); // second level at +30 s, not +15 s
   });
 });
+
+describe("home, flags, delivery, timeline and device routes match the wire contract", () => {
+  const flag = { ruleCode: "MISSING_HB", ruleVersion: "0.1.0-provisional", kind: "UNRESOLVED" as const, severity: "ELEVATED" as const, evidence: { code: "HB" }, message: "Haemoglobin not recorded" };
+  const visit = { visit: { bp: "124/78", weight: "62", hb: "Not performed", date: "Today" }, flags: [flag] };
+
+  it("home summary", async () => {
+    await api.login({ identifier: "KAM-001", passphrase: "mamacare-demo" });
+    assertContract("GET /home/summary", "response", await api.homeSummary());
+  });
+
+  it("an unresolved Hb flag is open, acknowledgeable, and resolved by recording the result", async () => {
+    const m = await api.saveVisit(body.motherId, visit);
+    assertContract("POST /mothers/:id/visits", "response", m);
+    const id = m.flags[0]!.id!;
+    const detail = await api.getFlag(id);
+    assertContract("GET /flags/:id", "response", detail);
+    expect(detail.status).toBe("OPEN");
+    expect(detail.ruleText).toContain("not performed");
+
+    const ack = await api.acknowledgeFlag(id, "Prossy A.");
+    assertContract("POST /flags/:id/acknowledge", "response", ack);
+    expect(ack).toMatchObject({ status: "ACKNOWLEDGED", acknowledgedBy: "Prossy A." });
+
+    const obs = { id: uid("r", 950), idemKey: "idem-obs-950", code: "HB", value: 10.8, unit: "g/dL", clientTime: new Date(now).toISOString() };
+    assertContract("POST /mothers/:id/observations", "request", obs);
+    const after = await api.recordObservation(body.motherId, obs);
+    assertContract("POST /mothers/:id/observations", "response", after);
+    expect(after.flags.some((f) => f.ruleCode === "MISSING_HB")).toBe(false);
+    expect(after.latestHb).toBe("10.8 g/dL");
+  });
+
+  it("delivery and timeline", async () => {
+    const req = { id: uid("r", 960), idemKey: "idem-del-960", deliveredAt: new Date(now).toISOString(), place: "Nakasero HC IV", mode: "CAESAREAN" as const, babyWeightKg: 3.1, babyOutcome: "LIVE_BIRTH" as const, motherOutcome: "STABLE" as const, clientTime: new Date(now).toISOString() };
+    assertContract("POST /mothers/:id/delivery", "request", req);
+    const m = await api.recordDelivery(body.motherId, req);
+    assertContract("POST /mothers/:id/delivery", "response", m);
+    expect(m.delivered?.mode).toBe("CAESAREAN");
+    const tl = await api.timeline(body.motherId);
+    assertContract("GET /mothers/:id/timeline", "response", tl);
+    expect(tl.map((t) => t.kind)).toContain("DELIVERY");
+  });
+
+  it("a phone awaiting approval is pending until an administrator approves it", async () => {
+    const s = await api.login({ identifier: "NEW-001", passphrase: "mamacare-demo" });
+    expect(s.device?.status).toBe("PENDING");
+    assertContract("GET /devices/me", "response", await api.deviceMe());
+    await api.deviceAction("d-32", "approve");
+    expect((await api.deviceMe()).status).toBe("APPROVED");
+  });
+});

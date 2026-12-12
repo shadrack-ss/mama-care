@@ -12,6 +12,11 @@ interface AppState {
   session: Session | null;
   membership: Membership | null;
   setFacility: (facilityId: string) => void;
+  /** True when the session has several facilities and none was chosen yet (Figma A4). */
+  needsFacility: boolean;
+  /** True while the device is awaiting administrator approval (Figma A3). */
+  devicePending: boolean;
+  approveDevice: () => void;
   /** Data key, in memory only while unlocked (SDD 8.2). */
   key: CryptoKey | null;
   locked: boolean;
@@ -36,6 +41,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [facilityId, setFacilityId] = useState<string | null>(null);
   const [key, setKey] = useState<CryptoKey | null>(null);
   const [locked, setLocked] = useState(false);
+  const [facilityChosen, setFacilityChosen] = useState(true);
+  const [deviceApproved, setDeviceApproved] = useState(true);
   const [online, setOnline] = useState(navigator.onLine);
   const [simulatedOffline, setSimulatedOffline] = useState(false);
   const idle = useRef<number | undefined>(undefined);
@@ -87,6 +94,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     const k = await openLocalStore(passphrase);
     setSession(s); setFacilityId(s.memberships[0]?.facilityId ?? null); setKey(k); setLocked(false);
+    setFacilityChosen(s.memberships.length === 1); setDeviceApproved(s.device?.status !== "PENDING");
   }, [openLocalStore]);
 
   const unlock = useCallback(async (passphrase: string) => {
@@ -98,9 +106,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const membership = session?.memberships.find((m) => m.facilityId === facilityId) ?? session?.memberships[0] ?? null;
 
   const value = useMemo<AppState>(() => ({
-    session, membership, setFacility: setFacilityId, key, locked, offline, simulatedOffline,
+    session, membership, setFacility: (f: string) => { setFacilityId(f); setFacilityChosen(true); },
+    needsFacility: !!session && !facilityChosen, devicePending: !!session && !deviceApproved, approveDevice: () => setDeviceApproved(true), key, locked, offline, simulatedOffline,
     setSimulatedOffline, signIn, unlock, signOut,
-  }), [session, membership, key, locked, offline, simulatedOffline, signIn, unlock, signOut]);
+  }), [session, membership, key, locked, offline, simulatedOffline, signIn, unlock, signOut, facilityChosen, deviceApproved]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

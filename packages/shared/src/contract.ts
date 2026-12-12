@@ -25,11 +25,18 @@ export const ruleFlagWire = z.object({
   severity: z.enum(['ELEVATED', 'HIGH']),
   evidence: z.record(z.unknown()),
   message: z.string(),
+  /** Assigned by the server when the flag is stored. */
+  id: z.string().optional(),
+  status: z.enum(['OPEN', 'ACKNOWLEDGED', 'RESOLVED']).optional(),
 });
+
+export const deviceStatusWire = z.enum(['PENDING', 'APPROVED', 'REVOKED']);
 
 export const sessionWire = z.object({
   user: z.object({ id: z.string(), staffId: z.string(), name: z.string() }),
   memberships: z.array(z.object({ facilityId: id, facilityName: z.string(), role: roleWire })).min(1),
+  /** A pending device may sign in but cannot read or write data until an administrator approves it. */
+  device: z.object({ code: z.string(), label: z.string(), status: deviceStatusWire, requestedAt: iso }).optional(),
 });
 
 export const visitWire = z.object({ bp: z.string(), weight: z.string(), hb: z.string(), date: z.string() });
@@ -37,6 +44,10 @@ export const visitWire = z.object({ bp: z.string(), weight: z.string(), hb: z.st
 /** What the mothers list and profile screens render. */
 export const motherWire = z.object({
   id,
+  /** Human-readable code, for example M-0231. */
+  code: z.string(),
+  /** Drives the Due and Overdue chips and filters on the mothers list. */
+  dueStatus: z.enum(['ON_TRACK', 'DUE', 'OVERDUE']),
   name: z.string(),
   age: z.number().int(),
   gravida: z.number().int(),
@@ -52,6 +63,7 @@ export const motherWire = z.object({
   latestHb: z.string(),
   flags: z.array(ruleFlagWire),
   visit: visitWire.optional(),
+  delivered: z.object({ at: iso, mode: z.string() }).optional(),
 });
 
 export const referralWire = z.object({
@@ -148,6 +160,65 @@ export const duplicateCandidateWire = z.object({
   edd: z.string(),
 });
 
+// ---------- Home, flags, delivery, timeline (screens E8, C2, E4, E3) ----------
+export const homeSummaryWire = z.object({
+  counts: z.object({ dueToday: z.number().int(), overdue: z.number().int(), flagged: z.number().int() }),
+  referralInProgress: z
+    .object({ referralId: id, motherName: z.string(), toFacility: z.string(), level: z.number().int(), acknowledged: z.boolean() })
+    .optional(),
+  today: z.array(z.object({ motherId: id, name: z.string(), label: z.string(), time: z.string() })),
+});
+
+export const flagDetailWire = z.object({
+  id: z.string(),
+  motherId: id,
+  motherName: z.string(),
+  ruleCode: z.string(),
+  ruleVersion: z.string(),
+  kind: z.enum(['FINDING', 'UNRESOLVED']),
+  severity: z.enum(['ELEVATED', 'HIGH']),
+  title: z.string(),
+  /** Plain-language reason shown under "Why this was flagged". */
+  why: z.string(),
+  /** The rule as configured, for clinical review (RISK-7). */
+  ruleText: z.string(),
+  contextLabel: z.string(),
+  raisedAt: iso,
+  status: z.enum(['OPEN', 'ACKNOWLEDGED', 'RESOLVED']),
+  acknowledgedBy: z.string().optional(),
+});
+
+export const recordObservationRequest = z.object({
+  id,
+  idemKey: z.string().min(8),
+  code: z.string().min(1),
+  value: z.number(),
+  unit: z.string().optional(),
+  clientTime: iso,
+});
+
+export const recordDeliveryRequest = z.object({
+  id,
+  idemKey: z.string().min(8),
+  deliveredAt: iso,
+  place: z.string().min(1),
+  mode: z.enum(['SVD', 'ASSISTED', 'CAESAREAN']),
+  babyWeightKg: z.number().positive().optional(),
+  babyOutcome: z.enum(['LIVE_BIRTH', 'STILLBIRTH', 'NEONATAL_DEATH']),
+  motherOutcome: z.enum(['STABLE', 'COMPLICATION', 'REFERRED_ONWARD', 'DIED']),
+  note: z.string().optional(),
+  clientTime: iso,
+});
+
+export const timelineEntryWire = z.object({
+  at: iso,
+  kind: z.enum(['REFERRAL', 'ANC', 'REMINDER', 'DELIVERY', 'FLAG']),
+  title: z.string(),
+  detail: z.string(),
+});
+
+export const deviceMeWire = z.object({ code: z.string(), label: z.string(), status: deviceStatusWire, requestedAt: iso });
+
 // ---------- Admin console (page 3) ----------
 export const adminDashboardWire = z.object({
   referralsSent: z.object({ total: z.number().int(), today: z.number().int() }),
@@ -174,7 +245,6 @@ export const inviteUserRequest = z.object({
   name: z.string().min(1), phone: z.string().min(7), facilityId: id, role: roleWire,
 });
 
-export const deviceStatusWire = z.enum(['PENDING', 'APPROVED', 'REVOKED']);
 export const adminDeviceWire = z.object({
   id: z.string(), code: z.string(), label: z.string(), userName: z.string(), facilityName: z.string(),
   firstSeenAt: iso, lastSyncAt: iso.nullable(), status: deviceStatusWire, wipedAt: iso.optional(),
@@ -233,6 +303,13 @@ export const ROUTES = {
   'POST /mothers/:id/visits': { request: saveVisitRequest, response: motherWire },
   'GET /mothers/:id/messages': { response: z.array(messageWire) },
   'POST /mothers': { request: registerMotherRequest, response: motherWire },
+  'GET /home/summary': { response: homeSummaryWire },
+  'GET /flags/:id': { response: flagDetailWire },
+  'POST /flags/:id/acknowledge': { response: flagDetailWire },
+  'POST /mothers/:id/observations': { request: recordObservationRequest, response: motherWire },
+  'POST /mothers/:id/delivery': { request: recordDeliveryRequest, response: motherWire },
+  'GET /mothers/:id/timeline': { response: z.array(timelineEntryWire) },
+  'GET /devices/me': { response: deviceMeWire },
   'POST /mothers/duplicate-check': { request: duplicateCheckRequest, response: z.array(duplicateCandidateWire) },
   'GET /admin/dashboard': { response: adminDashboardWire },
   'GET /admin/users': { response: z.array(adminUserWire) },
@@ -258,6 +335,12 @@ export type AdminUserWire = z.infer<typeof adminUserWire>;
 export type AdminDeviceWire = z.infer<typeof adminDeviceWire>;
 export type ChainWire = z.infer<typeof chainWire>;
 export type AuditEntryWire = z.infer<typeof auditEntryWire>;
+export type HomeSummaryWire = z.infer<typeof homeSummaryWire>;
+export type FlagDetailWire = z.infer<typeof flagDetailWire>;
+export type RecordObservationRequest = z.infer<typeof recordObservationRequest>;
+export type RecordDeliveryRequest = z.infer<typeof recordDeliveryRequest>;
+export type TimelineEntryWire = z.infer<typeof timelineEntryWire>;
+export type DeviceMeWire = z.infer<typeof deviceMeWire>;
 
 /**
  * Throws with readable issues when a request or response body does not match the contract.

@@ -322,3 +322,24 @@ fieldset { border: 0; padding: 0; margin: 0; }
 .switch.on { background: #1f5fad; } .switch.on i { left: 21px; }
 @media (max-width: 1100px) { .admin { grid-template-columns: 200px 1fr; } .kpis { grid-template-columns: repeat(2, 1fr); } .dash-grid, .chain-grid { grid-template-columns: 1fr; } .invite { grid-template-columns: 1fr 1fr; } }
 .register-cta { width: 100%; margin: 0 0 6px; }
+
+/* Phone screens: home, filters, flag, access */
+.home-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 16px; }
+.home-tile { border: 1px solid #e3e6e4; background: white; border-radius: 14px; padding: 12px 6px; display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 84px; }
+.home-tile strong { font-size: 26px; letter-spacing: -.03em; } .home-tile span { font-size: 11px; font-weight: 800; color: #4f5c75; }
+.tile-warn strong { color: #8a5a00; } .tile-flag strong { color: #9a184c; } .tile-urgent { background: #b0245a; border-color: #b0245a; } .tile-urgent strong, .tile-urgent span { color: white; }
+.progress-card { display: flex; flex-direction: column; gap: 4px; text-align: left; width: 100%; padding: 14px; margin-bottom: 4px; border-color: #f0b8cd; background: #fff1f5; }
+.progress-card small { color: #4f5c75; } .home-h2 { margin: 18px 0 10px; }
+.chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 10px; }
+.chips button { flex: none; min-height: 40px; padding: 6px 14px; border-radius: 999px; border: 1px solid #cfd5d2; background: white; font-weight: 800; font-size: 13px; }
+.chips button.on { background: #1f5fad; color: white; border-color: #1f5fad; }
+.tag--ok { background: #dcf3e2; color: #146c2e; }
+.fab { position: fixed; right: 18px; bottom: 96px; min-height: 48px; padding: 10px 20px; border-radius: 999px; border: 0; background: #1f5fad; color: white; font-weight: 800; box-shadow: 0 6px 18px rgba(31,95,173,.4); }
+.rule-text { font-family: ui-monospace, monospace; font-size: 12px; background: #f2f6f9; padding: 12px; border-radius: 10px; line-height: 1.5; }
+.facility-list { display: grid; gap: 10px; margin: 14px 0; text-align: left; }
+.facility-opt { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 1px solid #cfd5d2; background: white; border-radius: 12px; padding: 14px; min-height: 60px; text-align: left; }
+.facility-opt small { display: block; color: #667085; font-weight: 500; } .facility-opt.on { border-color: #1f5fad; background: #e6f0fb; } .facility-opt b { color: #1f5fad; font-size: 18px; }
+.tick-list { text-align: left; padding-left: 20px; color: #4f5c75; line-height: 1.7; margin: 10px 0 16px; }
+.timeline-card { padding: 16px; margin-top: 14px; } .tl-row { display: grid; grid-template-columns: 62px 1fr; gap: 10px; padding: 10px 0; border-bottom: 1px solid #eef0ef; font-size: 13px; }
+.tl-row:last-child { border-bottom: 0; } .tl-row time { color: #667085; font-weight: 700; } .tl-row small { display: block; color: #667085; }
+.flag-btn { width: 100%; text-align: left; border: 0; cursor: pointer; }

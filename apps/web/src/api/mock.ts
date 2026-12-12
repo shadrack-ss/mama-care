@@ -1,4 +1,4 @@
-import type { AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, DuplicateCandidateWire, MessageWire, MotherWire, ReferralWire, SessionWire } from "@mama-care/shared";
+import type { FlagDetailWire, TimelineEntryWire, AdminDeviceWire, AdminUserWire, AuditEntryWire, ChainWire, DuplicateCandidateWire, MessageWire, MotherWire, ReferralWire, SessionWire } from "@mama-care/shared";
 import { smsMessages } from "../data";
 import { seedNumber, uid } from "./ids";
 import { ladderAt } from "./ladder";
@@ -22,11 +22,13 @@ const KAM = uid("f", 1), NAK = uid("f", 2), KIS = uid("f", 3), MUK = uid("f", 4)
 const ACCOUNTS: Record<string, SessionWire> = {
   "KAM-001": { user: { id: "u-kam-001", staffId: "KAM-001", name: "Prossy Namugga" }, memberships: [{ facilityId: KAM, facilityName: "Kamwokya HC III", role: "NURSING" }] },
   "NAK-001": { user: { id: "u-nak-001", staffId: "NAK-001", name: "Dr. Okello" }, memberships: [{ facilityId: NAK, facilityName: "Nakasero HC IV", role: "CLINICAL" }] },
+  "NEW-001": { user: { id: "u-new-001", staffId: "NEW-001", name: "Ruth Mukasa" }, memberships: [{ facilityId: KIS, facilityName: "Kisenyi HC II", role: "NURSING" }] },
   "ADM-001": { user: { id: "u-adm-001", staffId: "ADM-001", name: "Facility administrator" }, memberships: [
     { facilityId: KAM, facilityName: "Kamwokya HC III", role: "ADMIN" },
     { facilityId: NAK, facilityName: "Nakasero HC IV", role: "ADMIN" },
   ] },
 };
+const ACCOUNT_DEVICE: Record<string, string> = { "NEW-001": "d-32" }; // this demo account signs in from a phone awaiting approval
 const PHONES: Record<string, string> = { "+256700100001": "KAM-001", "+256700100002": "NAK-001", "+256700100009": "ADM-001" };
 
 interface StoredReferral {
@@ -40,18 +42,22 @@ interface StoredReferral {
 interface Db {
   mothers: MotherWire[]; referrals: StoredReferral[]; messages?: MessageWire[];
   users?: AdminUserWire[]; devices?: AdminDeviceWire[]; chains?: Record<string, ChainWire>; audit?: AuditEntryWire[];
+  flags?: StoredFlag[]; events?: (TimelineEntryWire & { motherId: string })[];
 }
+type StoredFlag = FlagDetailWire & { evidence: Record<string, unknown>; message: string };
 
 let up = true;
 export function setNetwork(isUp: boolean) { up = isUp; }
 let clock: () => number = () => Date.now();
 export function setClock(fn: () => number) { clock = fn; }
 
+function dueFor(n: number): MotherWire["dueStatus"] { return n === 13 ? "ON_TRACK" : n % 6 === 0 ? "OVERDUE" : n % 4 === 0 ? "DUE" : "ON_TRACK"; }
+
 function seed(): Db {
   const now = clock();
   const hours = (h: number) => now - h * 3600_000;
   return {
-    mothers: seedMothers.map((m) => ({ ...m, risk: m.risk as MotherWire["risk"], flags: [] })),
+    mothers: seedMothers.map((m) => ({ ...m, code: motherCode(m.id), dueStatus: dueFor(seedNumber(m.id)), risk: m.risk as MotherWire["risk"], flags: [] })),
     referrals: [
       { id: uid("r", 1), motherId: uid("m", 1), fromFacilityId: KAM, toFacilityId: NAK, reason: "Pre-eclampsia suspected", urgency: "URGENT", referenceCode: "K7M2QX", dispatchedAt: hours(5), idemKey: "seed-1", stage: "ACKNOWLEDGED", acknowledgedAt: hours(5) + 40_000, acknowledgedBy: "Dr. Okello" },
       { id: uid("r", 2), motherId: uid("m", 4), fromFacilityId: KIS, toFacilityId: MBA, reason: "Prolonged labour", urgency: "URGENT", referenceCode: "H4PW9D", dispatchedAt: hours(8), idemKey: "seed-2", stage: "ACKNOWLEDGED", acknowledgedAt: hours(8) + 25_000, acknowledgedBy: "Mbarara desk" },
@@ -83,6 +89,16 @@ function seedAdmin(db: Db): Db {
   ];
   db.chains ??= {};
   db.audit ??= [];
+  db.flags ??= [];
+  db.events ??= [];
+  if (!db.events.some((e) => e.motherId === uid("m", 13))) {
+    const m13 = uid("m", 13);
+    db.events.push(
+      { motherId: m13, at: days(14), kind: "ANC", title: "ANC contact 3", detail: "Hb 10.8 · iron continued" },
+      { motherId: m13, at: days(28), kind: "ANC", title: "ANC contact 2", detail: "Routine" },
+      { motherId: m13, at: days(30), kind: "REMINDER", title: "Reminder SMS sent", detail: "Delivered" },
+    );
+  }
   return db;
 }
 
@@ -114,6 +130,20 @@ function log(db: Db, action: string, record: string, result = "OK", user = curre
 const motherCode = (id: string) => `M-${String(Number.parseInt(id.slice(-4), 16) % 10000).padStart(4, "0")}`;
 const normName = (n: string) => n.toLowerCase().split(/\s+/).filter(Boolean).sort().join(" ");
 const fmtDate = (d: string) => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+
+function motherView(db: Db, m: MotherWire): MotherWire {
+  const open = (db.flags ?? []).filter((f) => f.motherId === m.id && f.status !== "RESOLVED");
+  return { ...m, flags: open.map((f) => ({ id: f.id, status: f.status, ruleCode: f.ruleCode, ruleVersion: f.ruleVersion, kind: f.kind, severity: f.severity, evidence: f.evidence, message: f.message })) };
+}
+function event(db: Db, motherId: string, kind: TimelineEntryWire["kind"], title: string, detail: string) {
+  db.events ??= [];
+  db.events.unshift({ motherId, at: iso0(clock()), kind, title, detail });
+}
+let currentFacility: string = KAM;
+let currentDevice: string | undefined;
+const RULE_TEXT: Record<string, string> = {
+  MISSING_HB: 'IF Hb is "not performed" AND no Hb result is recorded within 14 days THEN flag "Haemoglobin unresolved". Repeat reminder every 7 days.',
+};
 
 function load(): Db {
   try {
@@ -158,10 +188,13 @@ export const mockWireApi: WireApi = {
     const session = staffId ? ACCOUNTS[staffId] : undefined;
     if (!session || passphrase !== DEMO_PASSPHRASE) throw new Error("Staff ID or passphrase not recognised");
     currentUser = session.user.name;
+    currentFacility = session.memberships[0]!.facilityId;
+    currentDevice = ACCOUNT_DEVICE[session.user.staffId];
     const db = load(); log(db, "Signed in", session.user.staffId); save(db);
-    return session;
+    const dev = currentDevice ? db.devices!.find((d) => d.id === currentDevice) : undefined;
+    return dev ? { ...session, device: { code: dev.code, label: dev.label, status: dev.status, requestedAt: dev.firstSeenAt } } : session;
   },
-  async listMothers() { await wait(); return load().mothers; },
+  async listMothers() { await wait(); const db = load(); return db.mothers.map((m) => motherView(db, m)); },
   async listReferrals() { await wait(); return load().referrals.map(view); },
   async createReferral(input) {
     await wait();
@@ -179,6 +212,7 @@ export const mockWireApi: WireApi = {
     r.repeatSeconds = chain.repeatEverySeconds;
     db.referrals.unshift(r);
     log(db, "Created referral", `R-${r.referenceCode} · ${db.mothers.find((m) => m.id === r.motherId)?.name ?? ""}`, "Sent");
+    event(db, r.motherId, "REFERRAL", `Referral to ${facilities.find((f) => f.id === r.toFacilityId)?.name ?? ""}`, `${r.urgency[0] + r.urgency.slice(1).toLowerCase()} · sent`);
     const mother = db.mothers.find((m) => m.id === r.motherId);
     const from = facilities.find((f) => f.id === r.fromFacilityId)?.name ?? "a facility";
     const to = facilities.find((f) => f.id === r.toFacilityId)?.name ?? "the receiving facility";
@@ -204,7 +238,7 @@ export const mockWireApi: WireApi = {
     const db = load();
     const r = db.referrals.find((x) => x.id === id);
     if (!r) throw new Error("Referral not found");
-    if (r.stage === "OPEN") { r.stage = "ACKNOWLEDGED"; r.acknowledgedAt = clock(); r.acknowledgedBy = actorName; log(db, "Acknowledged referral", `R-${r.referenceCode}`); save(db); }
+    if (r.stage === "OPEN") { r.stage = "ACKNOWLEDGED"; r.acknowledgedAt = clock(); r.acknowledgedBy = actorName; log(db, "Acknowledged referral", `R-${r.referenceCode}`); event(db, r.motherId, "REFERRAL", "Referral acknowledged", `${actorName}`); save(db); }
     return view(r); // a second acknowledge is a no-op
   },
   async arrive(id) {
@@ -229,14 +263,96 @@ export const mockWireApi: WireApi = {
     const db = load();
     const m = db.mothers.find((x) => x.id === motherId);
     if (!m) throw new Error("Mother not found");
-    m.visit = visit; m.flags = flags; m.anc += 1; m.latestBp = visit.bp; m.latestHb = visit.hb;
+    m.visit = visit; m.anc += 1; m.latestBp = visit.bp; m.latestHb = visit.hb;
     m.risk = flags.some((f) => f.severity === "HIGH") ? "high" : flags.length ? "medium" : "low";
+    db.flags ??= [];
+    for (const f of flags) {
+      // One open flag per rule per mother: a repeat visit refreshes it instead of stacking duplicates.
+      const dup = db.flags.find((x) => x.motherId === m.id && x.ruleCode === f.ruleCode && x.status !== "RESOLVED");
+      if (dup) continue;
+      db.flags.unshift({
+        id: `fl-${db.flags.length + 1}-${clock()}`, motherId: m.id, motherName: m.name, ruleCode: f.ruleCode, ruleVersion: f.ruleVersion,
+        kind: f.kind, severity: f.severity, title: f.message, why: f.kind === "UNRESOLVED" ? `${f.message}. It was marked "not performed" at contact ${m.anc} and no result has been recorded since.` : `${f.message}. ${JSON.stringify(f.evidence)}`,
+        ruleText: RULE_TEXT[f.ruleCode] ?? `IF ${f.ruleCode} THEN flag "${f.message}".`, contextLabel: `${m.name} · ANC contact ${m.anc} · ${fmtDate(iso0(clock()))}`,
+        raisedAt: iso0(clock()), status: "OPEN", evidence: f.evidence, message: f.message,
+      });
+      event(db, m.id, "FLAG", f.message, f.kind === "UNRESOLVED" ? "Unresolved" : f.severity);
+    }
+    event(db, m.id, "ANC", `ANC contact ${m.anc}`, `BP ${visit.bp} · Hb ${visit.hb}`);
     log(db, "Recorded ANC visit", m.name, flags.length ? `${flags.length} flag(s)` : "OK");
     save(db);
-    return m;
+    return motherView(db, m);
   },
   async listMessages(motherId) { await wait(); return (load().messages ?? []).filter((m) => m.motherId === motherId); },
   async resetDemo() { await wait(); save(seedAdmin(seed())); },
+
+  async homeSummary() {
+    await wait();
+    const db = load();
+    const mine = db.mothers;
+    const open = db.referrals.map(view).find((r) => r.fromFacilityId === currentFacility && r.nextDueAt !== null);
+    const slots = ["09:30", "10:15", "11:00"];
+    const todayList = mine.filter((m) => m.dueStatus !== "ON_TRACK").slice(0, 3).map((m, i) => ({
+      motherId: m.id, name: m.name, label: m.dueStatus === "OVERDUE" ? "Missed visit · call" : `ANC contact ${m.anc + 1}`, time: slots[i]!,
+    }));
+    return {
+      counts: { dueToday: mine.filter((m) => m.dueStatus === "DUE").length, overdue: mine.filter((m) => m.dueStatus === "OVERDUE").length, flagged: new Set((db.flags ?? []).filter((f) => f.status !== "RESOLVED").map((f) => f.motherId)).size },
+      referralInProgress: open ? { referralId: open.id, motherName: db.mothers.find((m) => m.id === open.motherId)?.name ?? "Mother", toFacility: facilities.find((f) => f.id === open.toFacilityId)?.name ?? "", level: open.level ?? 1, acknowledged: false } : undefined,
+      today: todayList,
+    };
+  },
+  async getFlag(id) {
+    await wait();
+    const f = (load().flags ?? []).find((x) => x.id === id);
+    if (!f) throw new Error("Flag not found");
+    const { evidence: _e, message: _m, ...detail } = f;
+    return detail;
+  },
+  async acknowledgeFlag(id, actorName) {
+    await wait();
+    const db = load();
+    const f = (db.flags ?? []).find((x) => x.id === id);
+    if (!f) throw new Error("Flag not found");
+    if (f.status === "OPEN") { f.status = "ACKNOWLEDGED"; f.acknowledgedBy = actorName; log(db, "Acknowledged flag", f.ruleCode); save(db); }
+    const { evidence: _e, message: _m, ...detail } = f;
+    return detail;
+  },
+  async recordObservation(motherId, req) {
+    await wait();
+    const db = load();
+    const m = db.mothers.find((x) => x.id === motherId);
+    if (!m) throw new Error("Mother not found");
+    if (req.code === "HB") {
+      m.latestHb = `${req.value} g/dL`;
+      for (const f of db.flags ?? []) if (f.motherId === m.id && f.ruleCode === "MISSING_HB") f.status = "RESOLVED"; // a recorded result resolves the unresolved flag
+      event(db, m.id, "ANC", "Haemoglobin recorded", `Hb ${req.value} g/dL`);
+    }
+    log(db, "Recorded result", `${m.name} · ${req.code}`);
+    save(db);
+    return motherView(db, m);
+  },
+  async recordDelivery(motherId, req) {
+    await wait();
+    const db = load();
+    const m = db.mothers.find((x) => x.id === motherId);
+    if (!m) throw new Error("Mother not found");
+    m.delivered = { at: req.deliveredAt, mode: req.mode };
+    event(db, m.id, "DELIVERY", "Delivery recorded", `${req.mode} · ${req.babyOutcome.replace("_", " ").toLowerCase()} · ${req.place}`);
+    log(db, "Recorded delivery", m.name);
+    save(db);
+    return motherView(db, m);
+  },
+  async timeline(motherId) {
+    await wait();
+    const db = load();
+    return (db.events ?? []).filter((e) => e.motherId === motherId).map(({ motherId: _m, ...e }) => e).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  },
+  async deviceMe() {
+    await wait();
+    const d = (load().devices ?? []).find((x) => x.id === currentDevice);
+    if (!d) return { code: "D-21", label: "Android · Chrome", status: "APPROVED" as const, requestedAt: iso(clock()) };
+    return { code: d.code, label: d.label, status: d.status, requestedAt: d.firstSeenAt };
+  },
 
   async duplicateCheck(req) {
     await wait();
@@ -265,14 +381,14 @@ export const mockWireApi: WireApi = {
     if (existing) return existing; // idempotent: a retried registration never creates a second mother
     const age = req.dateOfBirth ? Math.floor((clock() - Date.parse(req.dateOfBirth)) / (365.25 * 86_400_000)) : req.estimatedAge!;
     const m: MotherWire = {
-      id: req.id, name: req.name, age, gravida: req.gravida, anc: 0, edd: fmtDate(req.edd), village: req.village,
+      id: req.id, code: motherCode(req.id), dueStatus: "ON_TRACK", name: req.name, age, gravida: req.gravida, anc: 0, edd: fmtDate(req.edd), village: req.village,
       risk: req.riskFactors.length ? "medium" : "low", bloodGroup: req.bloodGroup || "Unknown",
       kin: req.nextOfKin[0]!.name, phone: req.phone ?? "No phone", latestBp: "n/a", latestHb: "Not performed", flags: [],
     };
     db.mothers.unshift(m);
     log(db, "Registered mother", `${motherCode(m.id)} · ${m.name}`, "Created");
     save(db);
-    return m;
+    return motherView(db, m);
   },
 
   async adminDashboard() {
@@ -286,14 +402,15 @@ export const mockWireApi: WireApi = {
     const fname = (id: string) => facilities.find((f) => f.id === id)?.name ?? "Facility";
     const counts = new Map<string, number>();
     for (const r of refs) counts.set(r.fromFacilityId, (counts.get(r.fromFacilityId) ?? 0) + 1);
-    const unresolved = db.mothers.filter((m) => m.flags.some((f) => f.kind === "UNRESOLVED"));
+    const unresolvedFlags = (db.flags ?? []).filter((f) => f.kind === "UNRESOLVED" && f.status !== "RESOLVED");
+    const unresolved = [...new Set(unresolvedFlags.map((f) => f.motherId))];
     const pendingDevices = db.devices!.filter((d) => d.status === "PENDING").length;
     const invited = db.users!.filter((u) => u.status === "INVITED");
     return {
       referralsSent: { total: refs.length, today: refs.filter((r) => now - Date.parse(r.dispatchedAt) < 86_400_000).length },
       ackUnder60s: { count: under60.length, pct: acked.length ? Math.round((under60.length / acked.length) * 100) : 0 },
       openEscalating: open.filter((r) => (r.level ?? 0) >= 2 || r.cycle > 1).length,
-      unresolvedHbFlags: { flags: unresolved.length, mothers: unresolved.length },
+      unresolvedHbFlags: { flags: unresolvedFlags.length, mothers: unresolved.length },
       unsentOfflineItems: { items: 0, devices: 0 },
       escalatingNow: open.map((r) => {
         const chain = chainOf(db, r.toFacilityId, r.urgency === "ROUTINE" ? "ROUTINE" : "URGENT");

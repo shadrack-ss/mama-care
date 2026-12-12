@@ -31,6 +31,8 @@ Built against an in-memory mock of the contract (`apps/web/src/api/mock.ts`). Sw
 - [x] Encrypted offline cache of mothers and referrals (survives a reload); SMS and push message log per mother, with consent-suppressed entries
 - [x] Register mother (3 steps, encrypted on-phone draft, under-18 guardian, exactly two next of kin, duplicate check screen) per Figma B1 to B4
 - [x] Admin console shell per Figma page 3: dashboard with live escalation timers, users and roles with invite, devices approve/deny/revoke, escalation chain editor (a saved chain changes the ladder for new referrals), audit log
+- [x] Phone screens: home with due/overdue/flagged/unsent (E8), mothers list with filter chips (E2), profile with open flags and timeline (E3), flag detail with acknowledge and record-Hb that resolves the flag (C2), delivery record (E4), device needs approval (A3, demo account NEW-001), choose facility (A4), notification prompt (E6)
+- [ ] Phone screens still to build: family access sign-in (E1), session expired (E7), unlock details (A2 polish)
 - [ ] Admin: messages templates, reminders policy, duplicates queue, HMIS export (placeholders in the nav); phone screens B-series done, E1/E3/E4/E8 and flag detail (C2) still to build
 - [ ] Real Web Push (needs server VAPID), SSE (polling every 1 s today), reminder scheduler, family access, chain editor
 - [x] The mock speaks the exact wire format in `packages/shared/src/contract.ts` (UUID ids, ISO times, upper-case enums) and is tested against it (`mock.contract.test.ts`)
