@@ -3,7 +3,6 @@ import { useEffect, useMemo, useState } from "react";
 import { api, facilities, type MessageDto, type MotherDto, type ReferralDto } from "./api";
 import { AlertBar, useReferralAlerts } from "./components/Alerts";
 import { AppBar } from "./components/AppBar";
-import { isPlainKey } from "./lib/storage/crypto";
 import { NotYetSentBanner } from "./components/Banners";
 import { loadCache, saveCache } from "./lib/storage/cache";
 import { Back, Button, Detail, RiskTag, SectionTitle, Stat } from "./components/ui";
@@ -311,7 +310,6 @@ function App() {
   return (
     <div className="app">
       <NotYetSentBanner pending={pending} />
-      {isPlainKey(key) && <div className="plain-banner" role="note">Demo mode over http: data on this phone is NOT encrypted. Synthetic data only.</div>}
       {screen !== "referrals" && screen !== "referralDetail" && <AlertBar alerts={alerts} onOpen={() => setScreen("referrals")} />}
       <AppBar {...barMeta} offline={offline} unsent={pending.length} onBack={barMeta.back ? () => setScreen(barMeta.back!) : undefined} />
 

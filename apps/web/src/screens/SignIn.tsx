@@ -63,11 +63,6 @@ export function SignIn() {
         <p className="hint">Forgot your passphrase? Ask your facility administrator.</p>
       </form>
       <p className="note note--blue">Your role and facility are assigned by your administrator. You do not choose them here.</p>
-      {!window.isSecureContext && (
-        <p className="note note--amber" role="note">
-          Demo mode: this page is on plain http, so the browser has no encryption API and data on this phone is saved <b>unencrypted</b>. Synthetic data only. For encrypted storage open the https:// address (<code>pnpm dev:web:lan</code>).
-        </p>
-      )}
       {DEMO_LOGIN && (
         <div className="demo-accounts">
           <strong>Tap to sign in · synthetic demo data</strong>
