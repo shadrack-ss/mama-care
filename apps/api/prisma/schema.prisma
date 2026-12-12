@@ -8,7 +8,9 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
+  url       = env("DATABASE_URL")
+  // Migrations bypass the pooler (Neon): DIRECT_URL is the non-pooled connection string.
+  directUrl = env("DIRECT_URL")
 }
 
 enum FacilityLevel {
