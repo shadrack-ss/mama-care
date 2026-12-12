@@ -172,7 +172,7 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ facilities: numb
         } else if (i === 0) {
           obs.push({ code: 'HB', value: null, status: 'PENDING' });
         }
-        // v2.3 tests: screening at the first contact, tetanus doses, and the baby's checks from 20 weeks.
+        // v2.4 tests: screening at the first contact, tetanus doses, and the baby's checks from 20 weeks.
         if (j === 0) {
           obs.push({ code: 'HIV', value: i === 9 ? 'POSITIVE' : 'NEGATIVE', status: 'RECORDED' });
           obs.push(i % 8 === 6 ? { code: 'SYPHILIS', value: null, status: 'PENDING' } : { code: 'SYPHILIS', value: 'NEGATIVE', status: 'RECORDED' });

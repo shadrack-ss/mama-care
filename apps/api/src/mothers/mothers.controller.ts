@@ -28,7 +28,7 @@ export class MothersController {
     return this.mothers.register(user, body);
   }
 
-  /** Exact-ID search across facilities (v2.3). POST so the identifier stays out of URLs and logs. */
+  /** Exact-ID search across facilities (v2.4). POST so the identifier stays out of URLs and logs. */
   @Post('mothers/lookup')
   @HttpCode(200)
   lookup(@CurrentUser() user: AuthUser, @Body(new ContractBody('POST /mothers/lookup')) body: { identifier: string }) {

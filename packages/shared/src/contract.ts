@@ -41,7 +41,7 @@ export const sessionWire = z.object({
 export const resultStatusWire = z.enum(['RECORDED', 'PENDING', 'NOT_PERFORMED']);
 
 /**
- * Every test an ANC contact can record (v2.3). Numeric codes carry `value`; qualitative codes
+ * Every test an ANC contact can record (v2.4). Numeric codes carry `value`; qualitative codes
  * (HIV, SYPHILIS, URINE_PROTEIN) carry `qualitative`. IPTP_DOSE and TETANUS_DOSE record which dose
  * was given (1, 2, 3...).
  */
@@ -131,7 +131,7 @@ export const motherWire = z.object({
   flags: z.array(ruleFlagWire),
   delivered: z.object({ at: iso, mode: z.string() }).optional(),
   /**
-   * v2.3. Always sent by the server; optional only until the web mock fills them in.
+   * v2.4. Always sent by the server; optional only until the web mock fills them in.
    * `careId` is the Mama Care ID on her card, unique across all facilities (e.g. MC-7F3A-91C2).
    */
   careId: z.string().optional(),
@@ -183,7 +183,7 @@ export const referralPayloadWire = z.object({
   latestHb: z.object({ value: z.number().nullable(), status: resultStatusWire }).nullable(),
   flags: z.array(ruleFlagWire),
   /**
-   * v2.3: latest result per test, SENSITIVE codes included: the receiving clinician needs them
+   * v2.4: latest result per test, SENSITIVE codes included: the receiving clinician needs them
    * (for example HIV status for PMTCT). The payload is encrypted at rest and every view is audited.
    */
   results: z.array(resultWire).optional(),
@@ -228,7 +228,7 @@ export const registerMotherRequest = z
     gravida: z.number().int().min(1),
     parity: z.number().int().min(0),
     bloodGroup: z.string().optional(),
-    /** v2.3: optional identifiers. Never keys and never merged automatically (REG-2, REG-12). */
+    /** v2.4: optional identifiers. Never keys and never merged automatically (REG-2, REG-12). */
     nationalId: z.string().min(5).optional(),
     ancCardNo: z.string().min(1).optional(),
     riskFactors: z.array(riskFactorWire),
@@ -252,7 +252,7 @@ export const registerMotherRequest = z
   .refine((m) => m.edd || m.lmp, { message: 'edd or lmp is required' });
 
 /**
- * v2.3: find a mother registered at ANY facility by an exact identifier (her Mama Care ID or
+ * v2.4: find a mother registered at ANY facility by an exact identifier (her Mama Care ID or
  * national ID), for a mother who arrives without a referral. POST so the identifier never sits in
  * a URL or access log. Exact match only: no browsing, no partial search. Every lookup is audited.
  */
@@ -545,7 +545,7 @@ export const observationInput = z
   .object({
     code: observationCodeWire,
     value: z.number().optional(),
-    /** v2.3: for HIV, SYPHILIS and URINE_PROTEIN (see QUALITATIVE_RESULTS). */
+    /** v2.4: for HIV, SYPHILIS and URINE_PROTEIN (see QUALITATIVE_RESULTS). */
     qualitative: qualitativeResultWire.optional(),
     unit: z.string().optional(),
     /** A blank result cannot exist (RISK-4). */

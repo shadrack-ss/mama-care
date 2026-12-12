@@ -33,7 +33,7 @@ describe('wire contract', () => {
   });
 });
 
-describe('v2.3 observations', () => {
+describe('v2.4 observations', () => {
   const ok = (o: Record<string, unknown>) => observationInput.safeParse(o).success;
   it('takes qualitative answers for HIV, syphilis and urine protein, numbers for the rest', () => {
     expect(ok({ code: 'HIV', qualitative: 'NEGATIVE', resultStatus: 'RECORDED' })).toBe(true);

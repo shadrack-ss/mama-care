@@ -58,7 +58,7 @@ export class MothersService {
 
   /** Loads a mother the user may see (care role at her facility), or throws 404/403. */
   /**
-   * Find a mother registered at ANY facility by an exact Mama Care ID or national ID (v2.3), for a
+   * Find a mother registered at ANY facility by an exact Mama Care ID or national ID (v2.4), for a
    * mother who arrives without a referral. Any NURSING or CLINICAL user may look up; they get a
    * short summary with no sensitive results and no history. Every lookup is audited, matched or not,
    * without the identifier itself (it is personal data).

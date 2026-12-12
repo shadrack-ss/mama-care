@@ -19,7 +19,7 @@ if (fs.existsSync(envFile)) {
   }
 }
 const TEST_DB = process.env.TEST_DATABASE_URL;
-if (TEST_DB) process.env.DATABASE_URL = TEST_DB; // never touch the dev database
+if (TEST_DB) process.env.DATABASE_URL = process.env.DIRECT_URL = TEST_DB; // never touch the dev database
 process.env.ESCALATION_POLL_MS = '3600000'; // the test drives the worker clock itself
 process.env.DEMO_RESET_ENABLED = 'true';
 process.env.FAMILY_DEMO_CODES = 'true';
@@ -427,7 +427,7 @@ test('contract: family access (mother and next of kin)', async (t) => {
   assert.equal(helpMsgs.filter((n) => n.channel === 'SMS').length, new Set(helpMsgs.filter((n) => n.channel === 'SMS').map((n) => n.idemKey)).size);
 });
 
-test('contract: mother IDs, ANC tests and cross-facility lookup (v2.3)', async (t) => {
+test('contract: mother IDs, ANC tests and cross-facility lookup (v2.4)', async (t) => {
   if (skipReason) return t.skip(skipReason);
   const prossy = await login('KAM-001');
   const okello = await login('NAK-001');
