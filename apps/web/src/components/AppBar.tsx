@@ -7,9 +7,16 @@ export function SyncTag({ offline, unsent }: { offline: boolean; unsent: number 
   return <span className="sync-tag sync-tag--warn">{offline ? "Offline" : "Sending"} · {unsent} not yet sent</span>;
 }
 
-export function AppBar({ title, subtitle, onBack, brand, offline, unsent }: {
-  title: string; subtitle?: string; onBack?: () => void; brand?: boolean; offline: boolean; unsent: number;
+export function AppBar({ title, subtitle, onBack, brand, offline, unsent, onSignOut }: {
+  title: string; subtitle?: string; onBack?: () => void; brand?: boolean; offline: boolean; unsent: number; onSignOut?: () => void;
 }) {
+  // Phones show Sign out here; the laptop sidebar has its own.
+  const right = (
+    <span className="appbar-right">
+      <SyncTag offline={offline} unsent={unsent} />
+      {onSignOut && <button type="button" className="appbar-out" onClick={onSignOut}>Sign out</button>}
+    </span>
+  );
   return (
     <header className="appbar">
       {brand || !onBack ? (
@@ -17,12 +24,12 @@ export function AppBar({ title, subtitle, onBack, brand, offline, unsent }: {
           {brand ? (
             <span className="appbar-brand"><img src="/logo-mark.svg" width={24} height={26} alt="" /><span>Mama Care</span></span>
           ) : <span />}
-          <SyncTag offline={offline} unsent={unsent} />
+          {right}
         </div>
       ) : (
         <div className="appbar-row">
           <button className="appbar-back" onClick={onBack}>← Back</button>
-          <SyncTag offline={offline} unsent={unsent} />
+          {right}
         </div>
       )}
       <h1 className="appbar-title">{title}</h1>

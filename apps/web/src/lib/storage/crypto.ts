@@ -71,9 +71,19 @@ export async function unlock(passphrase: string, w: WrappedKey): Promise<DataKey
     kek,
     { name: 'AES-GCM', iv: unb64(w.iv) },
     { name: 'AES-GCM', length: 256 },
-    false,
+    true, // extractable so a tab can remember it across a refresh (see state/app.tsx); it only ever lives in memory or tab storage
     ['encrypt', 'decrypt'],
   );
+}
+
+/** For "stay signed in on this tab": the raw data key as text. Plain (http demo) keys are a marker. */
+export async function exportDataKey(k: DataKey): Promise<string> {
+  if (isPlainKey(k)) return "plain";
+  return b64(new Uint8Array(await crypto.subtle.exportKey('raw', k)));
+}
+export async function importDataKey(s: string): Promise<DataKey> {
+  if (s === "plain") return PLAIN;
+  return crypto.subtle.importKey('raw', unb64(s) as Uint8Array<ArrayBuffer>, { name: 'AES-GCM' }, true, ['encrypt', 'decrypt']);
 }
 
 export async function encryptRecord(key: DataKey, value: unknown): Promise<{ iv: string; ct: string }> {

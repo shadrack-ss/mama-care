@@ -277,3 +277,75 @@ details.more { margin-top: 8px; } details.more > summary { cursor: pointer; min-
 .search-go { border: 0; background: var(--blue); color: #fff; font-weight: 700; font-size: 13px; min-height: 36px; padding: 0 14px; border-radius: 10px; margin-right: 7px; cursor: pointer; }
 .who { font-style: normal; font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 99px; margin-left: 4px; vertical-align: middle; }
 .who--mother { background: var(--rose); color: var(--rose-ink); } .who--kin { background: var(--blue-tint); color: var(--blue-ink); }
+
+/* ---------- Responsive admin console ----------
+   Desktop keeps the sidebar (index.css). Tablets and phones get a top bar with scrolling tabs,
+   stacked panels and horizontally scrollable tables, so nothing is cut off. */
+.admin-main { max-width: 1480px; }
+.grid-scroll, .admin-main .grid { max-width: 100%; }
+
+@media (max-width: 900px) {
+  .admin { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; align-content: start; overflow-x: clip; }
+  .admin-side {
+    position: sticky; top: 0; z-index: 20; height: auto; align-content: flex-start; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 14px;
+  }
+  .admin-brand { flex: none; } .admin-logo { width: 32px; height: 32px; font-size: 12px; } .admin-brand strong { font-size: 15px; }
+  .admin-user { order: 2; margin-left: auto; flex-direction: row; align-items: center; gap: 10px; padding: 6px 10px; background: transparent; }
+  .admin-user small { display: none; } .admin-user button { margin: 0; padding: 5px 10px; }
+  .admin-side nav {
+    order: 3; flex: 1 0 100%; min-width: 0; contain: inline-size; flex-direction: row; gap: 4px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding-bottom: 2px;
+  }
+  .admin-side nav::-webkit-scrollbar { display: none; }
+  .admin-side nav button { flex: none; white-space: nowrap; min-height: 38px; padding: 8px 12px; font-size: 13px; }
+  .admin-main { padding: 20px 18px 40px; }
+  .admin-main h1 { font-size: 24px; }
+  .kpis { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .tile strong { font-size: 32px; }
+  .admin-main .grid { display: block; overflow-x: auto; white-space: nowrap; -webkit-overflow-scrolling: touch; }
+  .admin-main .grid thead, .admin-main .grid tbody { display: table; width: 100%; min-width: 640px; }
+}
+
+@media (max-width: 640px) {
+  .admin-main { padding: 16px 12px 36px; }
+  .admin-user strong { display: none; }
+  .admin-head { flex-direction: column; align-items: stretch; gap: 10px; }
+  .admin-actions { flex-wrap: wrap; } .admin-actions .btn { flex: 1; }
+  .kpis { grid-template-columns: 1fr 1fr; }
+  .tile { padding: 12px; } .tile strong { font-size: 28px; }
+  .panel { padding: 14px; }
+  .esc-row { grid-template-columns: 1fr auto; gap: 6px 10px; }
+  .esc-row .chip { grid-column: 1; justify-self: start; } .esc-time { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+  .filters { flex-direction: column; gap: 8px; } .filters input, .filters select { width: 100%; min-width: 0; }
+  .invite { grid-template-columns: 1fr; }
+  .pills { gap: 6px; } .pill { padding: 8px 12px; font-size: 13px; }
+  .level { grid-template-columns: 40px 1fr; gap: 10px; }
+  .level-no { width: 40px; }
+  .level .channels, .level .offset { grid-column: 2; }
+  .level .channels { flex-wrap: wrap; }
+  .chain-grid, .dash-grid { gap: 12px; }
+  .toggle-row { align-items: flex-start; }
+}
+
+@media (max-width: 380px) { .kpis { grid-template-columns: 1fr; } }
+@media (min-width: 641px) and (max-width: 900px) { .kpis { grid-template-columns: repeat(3, 1fr); } .invite { grid-template-columns: repeat(2, 1fr); } }
+
+/* New-version banner (appears only when the saved copy of the app is out of date) */
+.update-banner { position: fixed; z-index: 100; left: 50%; transform: translateX(-50%); bottom: 88px; width: min(92vw, 420px); display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  background: #14213d; color: #fff; border-radius: 14px; padding: 12px 14px; font-size: 14px; font-weight: 600; box-shadow: 0 10px 30px #0004; }
+.update-banner button { border: 0; background: #fff; color: #14213d; font-weight: 800; border-radius: 10px; min-height: 38px; padding: 0 14px; cursor: pointer; }
+@media (min-width: 960px) { .update-banner { bottom: 24px; } }
+
+/* Account block at the foot of the laptop sidebar: who is signed in, and Sign out. Phones use Settings. */
+.nav-user { display: none; }
+@media (min-width: 960px) {
+  .app--staff .nav-user { display: grid; gap: 2px; margin-top: auto; padding: 14px 12px 4px; border-top: 1px solid var(--line); }
+  .app--staff .nav-user strong { font-size: 14px; color: var(--ink); }
+  .app--staff .nav-user small { font-size: 12px; color: var(--sub); }
+  .app--staff .nav-user button { margin-top: 10px; min-height: 40px; border-radius: 10px; border: 1.5px solid var(--blue); background: #fff; color: var(--blue); font-weight: 700; font-size: 14px; justify-content: center; padding: 0; }
+  .app--staff .nav-user button:hover { background: var(--blue-tint); }
+}
+
+/* Phone header: Sign out beside the sync tag (the laptop sidebar has its own) */
+.appbar-right { display: inline-flex; align-items: center; gap: 8px; }
+.appbar-out { border: 1px solid #b0245a55; background: #fff8; color: var(--maroon); font-weight: 700; font-size: 11px; border-radius: 99px; padding: 3px 10px; min-height: 0; cursor: pointer; }
+@media (min-width: 960px) { .appbar-out { display: none; } }

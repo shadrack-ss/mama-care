@@ -8,14 +8,28 @@ export class ApiError extends Error {
   }
 }
 
+/** The access token lives in this tab's session storage (gone when the tab closes), so a refresh keeps you signed in. */
+const REMEMBER = import.meta.env.VITE_REMEMBER_TAB !== "false";
+const TOKEN_KEY = "mc.token";
+let memoryToken: string | null = null;
+export const accessToken = {
+  get(): string | null {
+    if (memoryToken) return memoryToken;
+    try { return REMEMBER ? sessionStorage.getItem(TOKEN_KEY) : null; } catch { return null; }
+  },
+  set(t: string | null) {
+    memoryToken = t;
+    try { if (REMEMBER && t) sessionStorage.setItem(TOKEN_KEY, t); else sessionStorage.removeItem(TOKEN_KEY); } catch { /* storage blocked */ }
+  },
+};
+
 /**
- * The real backend: `WireApi` over fetch. The access token is held in memory only and sent as
+ * The real backend: `WireApi` over fetch. The access token (kept for this tab only, see above) is sent as
  * `Authorization: Bearer`. In dev builds every response is checked against the shared contract,
  * so a backend that drifts from it fails loudly here instead of corrupting the screens.
  */
 export function httpWireApi(baseUrl: string): WireApi {
   const base = baseUrl.replace(/\/+$/, "");
-  let token: string | null = null;
 
   async function call<T>(route: RouteKey, path: string, body?: unknown): Promise<T> {
     const method = route.split(" ")[0]!;
@@ -23,7 +37,7 @@ export function httpWireApi(baseUrl: string): WireApi {
       method,
       headers: {
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(accessToken.get() ? { Authorization: `Bearer ${accessToken.get()}` } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
@@ -45,12 +59,12 @@ export function httpWireApi(baseUrl: string): WireApi {
   return {
     login: async (req) => {
       const r = await post<Awaited<ReturnType<WireApi["login"]>>>("POST /auth/login", "/auth/login", req);
-      token = r.accessToken;
+      accessToken.set(r.accessToken);
       return r;
     },
     me: () => call("GET /me", "/me"),
     logout: async () => {
-      try { return await post<{ ok: true }>("POST /auth/logout", "/auth/logout"); } finally { token = null; }
+      try { return await post<{ ok: true }>("POST /auth/logout", "/auth/logout"); } finally { accessToken.set(null); }
     },
     listMothers: () => call("GET /mothers", "/mothers"),
     listReferrals: () => call("GET /referrals", "/referrals"),
@@ -80,7 +94,7 @@ export function httpWireApi(baseUrl: string): WireApi {
     familyRequestCode: (req) => post("POST /family/request-code", "/family/request-code", req),
     familyVerify: async (req) => {
       const r = await post<Awaited<ReturnType<WireApi["familyVerify"]>>>("POST /family/verify", "/family/verify", req);
-      token = r.accessToken;
+      accessToken.set(r.accessToken);
       return r;
     },
     familyMe: () => call("GET /family/me", "/family/me"),
