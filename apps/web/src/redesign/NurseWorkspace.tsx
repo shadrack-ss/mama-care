@@ -5,7 +5,6 @@ import type { HomeSummaryWire, ResultWire } from "@mama-care/shared";
 import { api, facilities, type MotherDto, type ReferralDto } from "../api";
 import type { Membership, Session } from "../api/types";
 import { isOpen, stateLabel, urgencyLabel, useNow } from "../lib/labels";
-import { AncForm } from "../screens/Anc";
 import { DeliveryRecord } from "../screens/Delivery";
 import { FlagDetail } from "../screens/Flag";
 import { CreateReferral, ReferralsScreen, Tracker } from "../screens/Referrals";
@@ -13,6 +12,7 @@ import { RegisterMother } from "../screens/Register";
 import { Settings } from "../screens/Settings";
 import type { useSync } from "../state/sync";
 import { Icon, type IconName } from "./Icon";
+import { VisitForm } from "./VisitForm";
 
 type Sync = ReturnType<typeof useSync>;
 type Page =
@@ -160,7 +160,7 @@ export function NurseWorkspace({ session, membership, mothers, referrals, pendin
 
         <main className="rd-content">
           {page.name === "dashboard" && (
-            <Dashboard mothers={mothers} summary={summary} activeRefs={activeRefs} onOpenMother={openMother}
+            <Dashboard mothers={mothers} summary={summary} activeRefs={activeRefs} onOpenMother={openMother} onRecordVisit={(id) => go({ name: "visit", id })}
               onMothers={(status) => go({ name: "mothers", status })} onRegister={() => go({ name: "register" })}
               onReferrals={() => go({ name: "referrals" })} onTrack={(id) => go({ name: "tracker", referralId: id })} onSync={() => go({ name: "sync" })} />
           )}
@@ -176,10 +176,8 @@ export function NurseWorkspace({ session, membership, mothers, referrals, pendin
               onTrack={(id) => go({ name: "tracker", referralId: id })} />
           )}
           {page.name === "visit" && mother && (
-            <Legacy onBack={() => openMother(mother.id)} backLabel={mother.name}>
-              <AncForm mother={mother} onBack={() => openMother(mother.id)} onReferral={() => go({ name: "refer", id: mother.id })}
-                onSave={(observations) => sync.saveVisit(mother.id, observations)} />
-            </Legacy>
+            <VisitForm key={mother.id} mother={mother} offline={offline} onBack={() => openMother(mother.id)} onRefer={() => go({ name: "refer", id: mother.id })}
+              onSave={(observations) => sync.saveVisit(mother.id, observations)} />
           )}
           {page.name === "refer" && mother && (
             <Legacy onBack={() => openMother(mother.id)} backLabel={mother.name}>
@@ -239,9 +237,9 @@ export function NurseWorkspace({ session, membership, mothers, referrals, pendin
 
 /* ------------------------------------------------------------------ dashboard */
 
-function Dashboard({ mothers, summary, activeRefs, onOpenMother, onMothers, onRegister, onReferrals, onTrack, onSync }: {
+function Dashboard({ mothers, summary, activeRefs, onOpenMother, onRecordVisit, onMothers, onRegister, onReferrals, onTrack, onSync }: {
   mothers: MotherDto[]; summary?: HomeSummaryWire; activeRefs: ReferralDto[];
-  onOpenMother: (id: string, tab?: Tab) => void; onMothers: (s: StatusFilter) => void; onRegister: () => void;
+  onOpenMother: (id: string, tab?: Tab) => void; onRecordVisit: (id: string) => void; onMothers: (s: StatusFilter) => void; onRegister: () => void;
   onReferrals: () => void; onTrack: (id: string) => void; onSync: () => void;
 }) {
   const due = summary?.counts.dueToday ?? mothers.filter((m) => m.dueStatus === "DUE").length;
@@ -310,11 +308,13 @@ function Dashboard({ mothers, summary, activeRefs, onOpenMother, onMothers, onRe
               <div className="rd-card__head"><h2>Today's schedule</h2></div>
               <div className="rd-list">
                 {summary.today.slice(0, 5).map((t) => (
-                  <button type="button" key={t.motherId + t.label} className="rd-list__item" onClick={() => onOpenMother(t.motherId)}>
-                    <span className="rd-avatar">{initials(t.name)}</span>
-                    <div className="rd-person"><strong>{t.name}</strong><small>{t.label}</small></div>
-                    <span className="rd-chip rd-chip--grey">{dayLabel(t.time)}</span>
-                  </button>
+                  <div className="rd-list__row" key={t.motherId + t.label}>
+                    <button type="button" className="rd-list__item" onClick={() => onOpenMother(t.motherId)} title={dayLabel(t.time)}>
+                      <span className="rd-avatar">{initials(t.name)}</span>
+                      <div className="rd-person"><strong>{t.name}</strong><small>{t.label} · {dayLabel(t.time)}</small></div>
+                    </button>
+                    <button type="button" className="rd-btn rd-btn--outline rd-btn--sm" onClick={() => onRecordVisit(t.motherId)}>Record visit</button>
+                  </div>
                 ))}
               </div>
             </section>
