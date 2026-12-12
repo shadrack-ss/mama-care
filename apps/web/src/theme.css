@@ -328,3 +328,9 @@ details.more { margin-top: 8px; } details.more > summary { cursor: pointer; min-
 
 @media (max-width: 380px) { .kpis { grid-template-columns: 1fr; } }
 @media (min-width: 641px) and (max-width: 900px) { .kpis { grid-template-columns: repeat(3, 1fr); } .invite { grid-template-columns: repeat(2, 1fr); } }
+
+/* New-version banner (appears only when the saved copy of the app is out of date) */
+.update-banner { position: fixed; z-index: 100; left: 50%; transform: translateX(-50%); bottom: 88px; width: min(92vw, 420px); display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  background: #14213d; color: #fff; border-radius: 14px; padding: 12px 14px; font-size: 14px; font-weight: 600; box-shadow: 0 10px 30px #0004; }
+.update-banner button { border: 0; background: #fff; color: #14213d; font-weight: 800; border-radius: 10px; min-height: 38px; padding: 0 14px; cursor: pointer; }
+@media (min-width: 960px) { .update-banner { bottom: 24px; } }
