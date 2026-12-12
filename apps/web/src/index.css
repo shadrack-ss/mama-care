@@ -232,3 +232,26 @@ fieldset { border: 0; padding: 0; margin: 0; }
   .form-card, .timeline, .referral-summary, .phone-preview, .settings-card { max-width: 720px; }
   .action-grid { max-width: 720px; }
 }
+
+/* Escalation ladder (receiving desk and tracker) */
+.ladder { display: flex; align-items: center; gap: 12px; margin: 12px 0; padding: 12px; border-radius: 12px; background: #fff1f5; border: 1px solid #f6cfdd; }
+.ladder-steps { display: flex; gap: 6px; }
+.ladder-steps span { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 900; background: white; border: 1px solid #f0b8cd; color: #9a184c; }
+.ladder-steps span.on { background: #b0245a; color: white; border-color: #b0245a; }
+.ladder p { margin: 0; display: flex; flex-direction: column; gap: 2px; }
+.ladder small { color: #4f5c75; }
+.flag-list { display: grid; gap: 8px; margin: 12px 0; }
+.flag { padding: 12px; border-radius: 12px; background: #fff7e6; border: 1px solid #f3d9a4; font-size: 13px; line-height: 1.4; }
+.flag--high { background: #fff1f5; border-color: #f0b8cd; }
+.flag strong { display: block; }
+.flag small { color: #4f5c75; }
+.payload { padding: 16px; margin-bottom: 14px; background: #f8fbff; }
+.payload dl { margin: 10px 0 0; display: grid; gap: 8px; }
+.payload dl div { display: grid; grid-template-columns: 120px 1fr; gap: 8px; font-size: 13px; }
+.payload dt { color: #667085; }
+.payload dd { margin: 0; font-weight: 700; }
+.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
+.tabs button { min-height: 44px; border-radius: 10px; border: 1px solid #cfd5d2; background: white; font-weight: 800; }
+.tabs button.active { background: #1f5fad; color: white; border-color: #1f5fad; }
+.demo-accounts { margin-top: 16px; text-align: left; font-size: 12px; color: #4f5c75; background: #f2f6f9; padding: 12px; border-radius: 10px; }
+.demo-accounts button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 6px 0; color: #1f5fad; font-weight: 700; min-height: 36px; }

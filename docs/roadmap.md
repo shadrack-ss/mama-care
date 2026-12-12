@@ -20,5 +20,16 @@ The plan (`docs/build-plan.pdf`) is authoritative for scope and order. Pitch: Su
 - Done so far: encrypted Dexie store and outbox logic in `apps/web/src/lib` (not yet wired to screens)
 - [ ] Everything else
 
+## Web status (owner: shadrack-ss), branch `web/demo-path`
+Built against an in-memory mock of the contract (`apps/web/src/api/mock.ts`). Switch to the real API in `src/api/index.ts` once the routes exist.
+- [x] Staff ID/phone + passphrase sign-in, roles and facility from the (mock) server, 5-minute idle lock, offline unlock
+- [x] Mothers list (38), profile, ANC visit with the shared risk engine on the phone; a missing Hb raises the UNRESOLVED flag and it stays open
+- [x] Referral with payload preview, encrypted outbox, NOT YET SENT banner, replay on reconnect with idempotency keys
+- [x] Receiving desk with L1 to L4 live timers (15 s, repeat 2 min), acknowledge, arrive, outcome and close
+- [x] Minimum admin dashboard and demo reset; sync centre with a simulate-offline switch
+- [ ] Web Push, SSE (polling every 1 s today), reminders and SMS log, family access, chain editor
+- [ ] Offline cache of mothers survives a reload (held in memory only today)
+- [ ] Switch to the real API (the mock uses numeric mother and facility ids; the API uses UUIDs, so the adapter must map)
+
 ## Known gaps
 Referral endpoints still trust `actorId` from the body until M1 lands. The worker records fired steps but sends nothing until the notification service exists. Risk thresholds are provisional (SRS C7/D4). Synthetic data only (D7).
