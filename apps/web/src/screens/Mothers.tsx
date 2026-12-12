@@ -28,7 +28,6 @@ export function MothersList({ mothers, unsentMotherIds, initial = "all", onOpen,
   const chips: [MotherFilter, string][] = [["all", "All"], ["due", "Due"], ["overdue", "Overdue"], ["flagged", "Flagged"], ["unsent", "Unsent"]];
   return (
     <section>
-      <div className="page-heading"><p className="eyebrow">Care registry</p><h1>Mothers</h1><p className="muted">{mothers.length} mothers in active care</p></div>
       <label className="search-label">Search mothers
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, ID or village" />
       </label>

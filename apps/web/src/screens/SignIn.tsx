@@ -9,13 +9,24 @@ const DEMO = [
   ["NEW-001", "Ruth, new phone awaiting approval"],
 ] as const;
 
-/** Staff ID or phone + passphrase. Role and facility come from the server (SDD 8.3). */
+function Passphrase({ value, onChange, autoFocus }: { value: string; onChange: (v: string) => void; autoFocus?: boolean }) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="pass-wrap">
+      <input type={show ? "text" : "password"} value={value} onChange={(e) => onChange(e.target.value)} autoComplete="current-password" minLength={8} autoFocus={autoFocus} required aria-label="Passphrase" />
+      <button type="button" className="show-btn" onClick={() => setShow(!show)}>{show ? "Hide" : "Show"}</button>
+    </div>
+  );
+}
+
+/** Lean sign-in (Figma A1): staff ID or phone + passphrase. Role and facility come from the server (SDD 8.3). */
 export function SignIn() {
   const { signIn } = useApp();
   const [identifier, setIdentifier] = useState("");
   const [passphrase, setPassphrase] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [demo, setDemo] = useState(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -26,53 +37,57 @@ export function SignIn() {
   }
 
   return (
-    <section className="signin-card">
-      <div className="logo-mark" aria-hidden="true">MC</div>
-      <p className="eyebrow">Uganda maternal care network</p>
-      <h1>Welcome to Mama Care</h1>
-      <p className="muted">Sign in with your staff ID or phone number.</p>
-      <form onSubmit={submit}>
+    <section className="signin">
+      <div className="proto-banner">Prototype build · synthetic data only, no real patients</div>
+      <img src="/logo-mark.svg" width={111} height={120} alt="Mama Care" className="signin-logo" />
+      <h1 className="signin-title">Mama Care</h1>
+      <p className="signin-sub">Sign in to your facility account</p>
+      <form className="signin-card" onSubmit={submit}>
         <label>Staff ID or phone
-          <input value={identifier} onChange={(e) => setIdentifier(e.target.value)} autoComplete="username" autoCapitalize="characters" required />
+          <input value={identifier} onChange={(e) => setIdentifier(e.target.value)} placeholder="e.g. NK-0417" autoComplete="username" autoCapitalize="characters" required />
         </label>
-        <label>Passphrase
-          <input type="password" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} autoComplete="current-password" minLength={8} required />
-        </label>
+        <label>Passphrase<Passphrase value={passphrase} onChange={setPassphrase} /></label>
         {error && <p role="alert" className="error">{error}</p>}
         <Button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
+        <p className="hint">Forgot your passphrase? Ask your facility administrator.</p>
       </form>
-      <div className="demo-accounts">
-        <strong>Demo accounts (synthetic data only)</strong>
-        {DEMO.map(([id, label]) => (
-          <button key={id} type="button" onClick={() => { setIdentifier(id); setPassphrase("mamacare-demo"); }}>{id}: {label}</button>
-        ))}
-      </div>
+      <p className="note note--blue">Your role and facility are assigned by your administrator. You do not choose them here.</p>
+      <button type="button" className="demo-toggle" onClick={() => setDemo(!demo)}>Demo accounts</button>
+      {demo && (
+        <div className="demo-accounts">
+          <strong>Synthetic data only</strong>
+          {DEMO.map(([id, label]) => (
+            <button key={id} type="button" onClick={() => { setIdentifier(id); setPassphrase("mamacare-demo"); }}>{id}: {label}</button>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
 
-/** Shown after the idle lock; unlocking needs no connection (SRS 5.4). */
+/** Returning session (Figma A2). Unlocking needs no connection (SRS 5.4). */
 export function Unlock() {
-  const { unlock, signOut, session } = useApp();
+  const { unlock, signOut, session, membership, offline } = useApp();
   const [passphrase, setPassphrase] = useState("");
   const [error, setError] = useState("");
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     try { await unlock(passphrase); } catch (err) { setError((err as Error).message); }
   }
+  const name = session?.user.name.replace(/^(Dr|Sr)\.\s*/, "").split(" ")[0] ?? "";
   return (
-    <section className="signin-card">
-      <div className="logo-mark" aria-hidden="true">MC</div>
-      <h1>Phone locked</h1>
-      <p className="muted">Locked after 5 minutes idle. {session?.user.name}, enter your passphrase. Unsent referrals are safe on this phone.</p>
-      <form onSubmit={submit}>
-        <label>Passphrase
-          <input type="password" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} autoComplete="current-password" autoFocus required />
-        </label>
+    <section className="signin">
+      <div className="avatar-lg" aria-hidden="true">{(session?.user.name ?? "?").split(" ").map((n) => n[0]).join("").slice(0, 2)}</div>
+      <h1 className="signin-title">Welcome back, {name}</h1>
+      <p className="signin-sub">{membership?.facilityName} · {membership?.role === "CLINICAL" ? "Receiving clinician" : "Clinician"}</p>
+      <form className="signin-card" onSubmit={submit}>
+        <label>Passphrase<Passphrase value={passphrase} onChange={setPassphrase} autoFocus /></label>
         {error && <p role="alert" className="error">{error}</p>}
         <Button type="submit">Unlock</Button>
-        <Button type="button" variant="outline" onClick={signOut}>Sign out</Button>
+        <p className="hint">Locked after 5 minutes of no activity. Your data stays encrypted on this phone.</p>
       </form>
+      {offline && <p className="note note--amber">Offline. Unsent referrals are safe on this phone.</p>}
+      <button type="button" className="demo-toggle" onClick={signOut}>Not you? Sign out</button>
     </section>
   );
 }

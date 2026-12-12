@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { facilities, type ReferralDto } from "../api";
-import { isOpen } from "../lib/labels";
+import { isOpen, urgencyLabel } from "../lib/labels";
 
 interface AlertItem { key: string; text: string }
 
 /** Lock-screen safe: facility, urgency and reference code only, never a name or diagnosis (MSG-11). */
 export function alertText(r: ReferralDto): string {
   const from = facilities.find((f) => f.id === r.fromFacilityId)?.name ?? "a facility";
-  return `${r.urgency} referral ${r.referenceCode} from ${from}`;
+  return `${urgencyLabel(r.urgency)} referral ${r.referenceCode} from ${from}`;
 }
 
 export function notificationsSupported() { return typeof Notification !== "undefined"; }

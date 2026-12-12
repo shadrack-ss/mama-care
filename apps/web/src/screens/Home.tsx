@@ -17,8 +17,7 @@ export function Home({ summary, unsent, name, facility, role, offline, onRegiste
   ];
   return (
     <section>
-      <div className="page-heading"><p className="eyebrow">{facility} · {role}</p><h1>{greeting}, {name}</h1>
-        {offline && <p className="muted">Offline: counts are from the last sync.</p>}</div>
+      {offline && <p className="muted" style={{ marginBottom: 10 }}>Offline: counts are from the last sync.</p>}
       <div className="home-tiles" aria-label="Overview">
         {tiles.map(([label, v, f, cls]) => (
           <button key={label} className={`home-tile ${cls}`} onClick={() => onFilter(f)}><strong>{v}</strong><span>{label}</span></button>

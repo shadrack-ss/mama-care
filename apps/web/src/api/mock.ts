@@ -245,7 +245,7 @@ export const mockWireApi: WireApi = {
       toFacilityId: input.toFacilityId, reason: input.reason, urgency: input.urgency, referenceCode: code(),
       dispatchedAt: clock(), stage: "OPEN",
       motherName: db.mothers.find((m) => m.id === input.motherId)?.name ?? "Mother", motherAge: db.mothers.find((m) => m.id === input.motherId)?.age ?? 0,
-      payload: buildPayload(db.mothers.find((m) => m.id === input.motherId)!, input.reason, currentUser, clock()),
+      payload: buildPayload(motherView(db, db.mothers.find((m) => m.id === input.motherId)!), input.reason, currentUser, clock()),
     };
     const chain = chainOf(db, r.toFacilityId, r.urgency === "ROUTINE" ? "ROUTINE" : "URGENT");
     r.offsets = chain.levels.map((l) => l.offsetSeconds);
