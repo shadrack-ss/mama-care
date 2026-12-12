@@ -507,7 +507,7 @@ export const mockWireApi: WireApi = {
     const m = db.mothers.find((x) => x.id === motherId);
     if (!m) throw new Error("Mother not found");
     if (req.code === "HB") {
-      m.latestHb = { value: req.value, status: "RECORDED" };
+      m.latestHb = { value: req.value ?? null, status: "RECORDED" };
       for (const f of db.flags ?? []) if (f.motherId === m.id && f.ruleCode === "MISSING_HB") f.status = "RESOLVED"; // a recorded result resolves the unresolved flag
       event(db, m.id, "ANC", "Haemoglobin recorded", `Hb ${req.value} g/dL`);
     }

@@ -45,6 +45,63 @@ export const sessionWire = z.object({
 export const resultStatusWire = z.enum(['RECORDED', 'PENDING', 'NOT_PERFORMED']);
 
 /**
+ * Every test an ANC contact can record (v2.3). Numeric codes carry `value`; qualitative codes
+ * (HIV, SYPHILIS, URINE_PROTEIN) carry `qualitative`. IPTP_DOSE and TETANUS_DOSE record which dose
+ * was given (1, 2, 3...).
+ */
+export const observationCodeWire = z.enum([
+  'BP_SYSTOLIC', 'BP_DIASTOLIC', 'HB', 'WEIGHT_KG',
+  'HIV', 'SYPHILIS', 'URINE_PROTEIN', 'BLOOD_GLUCOSE',
+  'IPTP_DOSE', 'TETANUS_DOSE', 'FETAL_HEART_RATE', 'FUNDAL_HEIGHT_CM',
+]);
+export type ObservationCode = z.infer<typeof observationCodeWire>;
+export const qualitativeResultWire = z.enum(['NEGATIVE', 'POSITIVE', 'TRACE', 'PLUS_1', 'PLUS_2', 'PLUS_3']);
+export type QualitativeResult = z.infer<typeof qualitativeResultWire>;
+
+/** Which qualitative answers each qualitative code accepts. Codes not listed here are numeric. */
+export const QUALITATIVE_RESULTS: Partial<Record<ObservationCode, readonly QualitativeResult[]>> = {
+  HIV: ['NEGATIVE', 'POSITIVE'],
+  SYPHILIS: ['NEGATIVE', 'POSITIVE'],
+  URINE_PROTEIN: ['NEGATIVE', 'TRACE', 'PLUS_1', 'PLUS_2', 'PLUS_3'],
+};
+/** Default unit per numeric code; the server fills it in when the client leaves it out. */
+export const OBSERVATION_UNITS: Partial<Record<ObservationCode, string>> = {
+  BP_SYSTOLIC: 'mmHg', BP_DIASTOLIC: 'mmHg', HB: 'g/dL', WEIGHT_KG: 'kg', BLOOD_GLUCOSE: 'mmol/L',
+  IPTP_DOSE: 'dose', TETANUS_DOSE: 'dose', FETAL_HEART_RATE: 'bpm', FUNDAL_HEIGHT_CM: 'cm',
+};
+/**
+ * SENSITIVE results never leave the clinical record: never in SMS or push, never in the family
+ * view, never in a cross-facility lookup summary, never in audit detail. They travel only inside
+ * the encrypted referral payload, to the receiving clinician (CLAUDE.md rule 9).
+ */
+export const SENSITIVE_CODES: readonly ObservationCode[] = ['HIV', 'SYPHILIS'];
+
+/** A RECORDED result needs a value of the right kind; PENDING and NOT_PERFORMED carry none. */
+export function observationResultIssue(o: { code: string; resultStatus: string; value?: number; qualitative?: string }): string | null {
+  const allowed = QUALITATIVE_RESULTS[o.code as ObservationCode];
+  if (o.resultStatus !== 'RECORDED') {
+    return o.value !== undefined || o.qualitative !== undefined ? 'only a RECORDED result carries a value' : null;
+  }
+  if (allowed) {
+    if (o.value !== undefined) return `${o.code} is recorded as qualitative, not value`;
+    if (!o.qualitative || !allowed.includes(o.qualitative as QualitativeResult)) return `${o.code} needs qualitative: ${allowed.join(' | ')}`;
+    return null;
+  }
+  if (o.qualitative !== undefined) return `${o.code} is numeric: send value, not qualitative`;
+  return o.value === undefined ? 'a RECORDED result needs a value' : null;
+}
+
+/** The latest result for one test, as the server returns it. */
+export const resultWire = z.object({
+  code: observationCodeWire,
+  value: z.number().nullable(),
+  qualitative: qualitativeResultWire.nullable(),
+  unit: z.string().nullable(),
+  status: resultStatusWire,
+  at: iso,
+});
+
+/**
  * Shaped like the database, not like a screen: structured observations, nullable optional
  * columns, and the DB risk enum. The web adapter does the display formatting ("124/78",
  * "Not performed", Low/Watch/Urgent). `code` is a human-readable column the backend must add.
@@ -77,6 +134,15 @@ export const motherWire = z.object({
   /** Open and acknowledged flags only. */
   flags: z.array(ruleFlagWire),
   delivered: z.object({ at: iso, mode: z.string() }).optional(),
+  /**
+   * v2.3. Always sent by the server; optional only until the web mock fills them in.
+   * `careId` is the Mama Care ID on her card, unique across all facilities (e.g. MC-7F3A-91C2).
+   */
+  careId: z.string().optional(),
+  nationalId: z.string().nullable().optional(),
+  ancCardNo: z.string().nullable().optional(),
+  /** Latest result per test, all codes including SENSITIVE ones (staff at her facility only). */
+  latestResults: z.array(resultWire).optional(),
 });
 
 export const referralWire = z.object({
@@ -113,13 +179,18 @@ export const referralWire = z.object({
 export const referralPayloadWire = z.object({
   schemaVersion: z.number().int().positive(),
   payloadType: z.string(),
-  mother: z.object({ code: z.string(), name: z.string(), ageYears: z.number().int() }),
+  mother: z.object({ code: z.string(), name: z.string(), ageYears: z.number().int(), careId: z.string().optional() }),
   /** Gestational age in weeks at creation, or null when the pregnancy has ended. */
   gestationalWeeks: z.number().nullable(),
   bloodGroup: z.string().nullable(),
   latestBp: z.object({ systolic: z.number().int(), diastolic: z.number().int() }).nullable(),
   latestHb: z.object({ value: z.number().nullable(), status: resultStatusWire }).nullable(),
   flags: z.array(ruleFlagWire),
+  /**
+   * v2.3: latest result per test, SENSITIVE codes included: the receiving clinician needs them
+   * (for example HIV status for PMTCT). The payload is encrypted at rest and every view is audited.
+   */
+  results: z.array(resultWire).optional(),
   /** The referring clinician's free-text summary (the referral reason). */
   summary: z.string(),
   sentBy: z.string(),
@@ -161,6 +232,9 @@ export const registerMotherRequest = z
     gravida: z.number().int().min(1),
     parity: z.number().int().min(0),
     bloodGroup: z.string().optional(),
+    /** v2.3: optional identifiers. Never keys and never merged automatically (REG-2, REG-12). */
+    nationalId: z.string().min(5).optional(),
+    ancCardNo: z.string().min(1).optional(),
     riskFactors: z.array(riskFactorWire),
     /** Recorded separately per purpose, with who obtained it (REG-10). */
     consent: z.object({
@@ -180,6 +254,33 @@ export const registerMotherRequest = z
   })
   .refine((m) => m.dateOfBirth || m.estimatedAge, { message: 'dateOfBirth or estimatedAge is required' })
   .refine((m) => m.edd || m.lmp, { message: 'edd or lmp is required' });
+
+/**
+ * v2.3: find a mother registered at ANY facility by an exact identifier (her Mama Care ID or
+ * national ID), for a mother who arrives without a referral. POST so the identifier never sits in
+ * a URL or access log. Exact match only: no browsing, no partial search. Every lookup is audited.
+ */
+export const motherLookupRequest = z.object({ identifier: z.string().trim().min(5) });
+/** A short summary for care at another facility: no SENSITIVE results, no contacts, no history. */
+export const motherSummaryWire = z.object({
+  motherId: id,
+  careId: z.string(),
+  code: z.string(),
+  name: z.string(),
+  ageYears: z.number().int(),
+  village: z.string(),
+  facilityId: id,
+  facilityName: z.string(),
+  gestationalWeeks: z.number().nullable(),
+  edd: z.string().date().nullable(),
+  bloodGroup: z.string().nullable(),
+  latestBp: z.object({ systolic: z.number().int(), diastolic: z.number().int() }).nullable(),
+  latestHb: z.object({ value: z.number().nullable(), status: resultStatusWire }).nullable(),
+  /** Latest result per test, SENSITIVE codes left out. */
+  results: z.array(resultWire),
+  flags: z.array(ruleFlagWire),
+  lastContactAt: iso.nullable(),
+});
 
 export const duplicateCheckRequest = z.object({
   name: z.string().min(1),
@@ -231,14 +332,21 @@ export const flagDetailWire = z.object({
   acknowledgedBy: z.string().optional(),
 });
 
-export const recordObservationRequest = z.object({
-  id,
-  idemKey: z.string().min(8),
-  code: z.string().min(1),
-  value: z.number(),
-  unit: z.string().optional(),
-  clientTime: iso,
-});
+/** A result that arrives after the visit (for example a lab result). Always RECORDED. */
+export const recordObservationRequest = z
+  .object({
+    id,
+    idemKey: z.string().min(8),
+    code: observationCodeWire,
+    value: z.number().optional(),
+    qualitative: qualitativeResultWire.optional(),
+    unit: z.string().optional(),
+    clientTime: iso,
+  })
+  .superRefine((o, ctx) => {
+    const issue = observationResultIssue({ ...o, resultStatus: 'RECORDED' });
+    if (issue) ctx.addIssue({ code: z.ZodIssueCode.custom, message: issue });
+  });
 
 export const recordDeliveryRequest = z.object({
   id,
@@ -445,13 +553,18 @@ export const closeRequest = z
 
 export const observationInput = z
   .object({
-    code: z.enum(['BP_SYSTOLIC', 'BP_DIASTOLIC', 'HB', 'WEIGHT_KG']),
+    code: observationCodeWire,
     value: z.number().optional(),
+    /** v2.3: for HIV, SYPHILIS and URINE_PROTEIN (see QUALITATIVE_RESULTS). */
+    qualitative: qualitativeResultWire.optional(),
     unit: z.string().optional(),
     /** A blank result cannot exist (RISK-4). */
     resultStatus: resultStatusWire,
   })
-  .refine((o) => o.resultStatus !== 'RECORDED' || o.value !== undefined, { message: 'a RECORDED result needs a value' });
+  .superRefine((o, ctx) => {
+    const issue = observationResultIssue(o);
+    if (issue) ctx.addIssue({ code: z.ZodIssueCode.custom, message: issue });
+  });
 
 /**
  * An ANC contact is observations only. The server re-runs the risk rules and is the authority
@@ -495,6 +608,7 @@ export const ROUTES = {
   'POST /flags/:id/acknowledge': { request: emptyBody, response: flagDetailWire },
   'POST /mothers/:id/observations': { request: recordObservationRequest, response: motherWire },
   'POST /mothers/:id/delivery': { request: recordDeliveryRequest, response: motherWire },
+  'POST /mothers/lookup': { request: motherLookupRequest, response: z.array(motherSummaryWire) },
   'GET /mothers/:id/timeline': { response: z.array(timelineEntryWire) },
   'GET /devices/me': { response: deviceMeWire },
   'POST /mothers/duplicate-check': { request: duplicateCheckRequest, response: z.array(duplicateCandidateWire) },
@@ -547,6 +661,9 @@ export type HomeSummaryWire = z.infer<typeof homeSummaryWire>;
 export type FlagDetailWire = z.infer<typeof flagDetailWire>;
 export type RecordObservationRequest = z.infer<typeof recordObservationRequest>;
 export type RecordDeliveryRequest = z.infer<typeof recordDeliveryRequest>;
+export type ResultWire = z.infer<typeof resultWire>;
+export type MotherSummaryWire = z.infer<typeof motherSummaryWire>;
+export type ObservationInputWire = z.infer<typeof observationInput>;
 export type TimelineEntryWire = z.infer<typeof timelineEntryWire>;
 export type DeviceMeWire = z.infer<typeof deviceMeWire>;
 

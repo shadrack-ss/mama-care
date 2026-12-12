@@ -426,3 +426,118 @@ test('contract: family access (mother and next of kin)', async (t) => {
   assert.ok(helpMsgs.every((n) => !n.body.includes('Harriet') && !n.body.includes('Nakato')), 'no names in help messages');
   assert.equal(helpMsgs.filter((n) => n.channel === 'SMS').length, new Set(helpMsgs.filter((n) => n.channel === 'SMS').map((n) => n.idemKey)).size);
 });
+
+test('contract: mother IDs, ANC tests and cross-facility lookup (v2.3)', async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const prossy = await login('KAM-001');
+  const okello = await login('NAK-001');
+  const admin = await login('ADM-001');
+  const kam = (await call('GET', '/me', prossy.accessToken)).body.memberships[0].facilityId;
+  const nak = (await call('GET', '/me', okello.accessToken)).body.memberships[0].facilityId;
+
+  // Every mother has a Mama Care ID; her own facility sees every result, HIV included.
+  const list = (await call('GET', '/mothers', prossy.accessToken)).body;
+  assertContract('GET /mothers', 'response', list);
+  assert.ok(list.every((m) => /^MC-[0-9A-F]{4}-[0-9A-F]{4}$/.test(m.careId)), 'every mother has a care ID');
+  assert.equal(new Set(list.map((m) => m.careId)).size, list.length, 'care IDs are unique');
+  const harriet = list.find((m) => m.name === 'Nakato Harriet');
+  assert.equal(harriet.nationalId, 'DEMO-NIN-0001');
+  assert.ok(harriet.latestResults.some((r) => r.code === 'HIV' && r.qualitative === 'NEGATIVE'));
+
+  // New tests at a visit: qualitative answers for HIV, syphilis and urine protein; numbers for the rest.
+  const visit = {
+    id: uuidv7(), idemKey: `visit-${uuidv7()}`, clientTime: now(),
+    observations: [
+      { code: 'BP_SYSTOLIC', value: 118, resultStatus: 'RECORDED' },
+      { code: 'BP_DIASTOLIC', value: 74, resultStatus: 'RECORDED' },
+      { code: 'HB', value: 11.6, resultStatus: 'RECORDED' },
+      { code: 'URINE_PROTEIN', qualitative: 'TRACE', resultStatus: 'RECORDED' },
+      { code: 'SYPHILIS', resultStatus: 'PENDING' },
+      { code: 'BLOOD_GLUCOSE', value: 5.1, resultStatus: 'RECORDED' },
+      { code: 'FETAL_HEART_RATE', value: 142, resultStatus: 'RECORDED' },
+      { code: 'TETANUS_DOSE', value: 2, resultStatus: 'RECORDED' },
+    ],
+  };
+  assertContract('POST /mothers/:id/visits', 'request', visit);
+  const v = await call('POST', `/mothers/${harriet.id}/visits`, prossy.accessToken, visit);
+  assert.equal(v.status, 200, JSON.stringify(v.body));
+  assertContract('POST /mothers/:id/visits', 'response', v.body);
+  const result = (code) => v.body.latestResults.find((r) => r.code === code);
+  assert.deepEqual([result('URINE_PROTEIN').qualitative, result('URINE_PROTEIN').value], ['TRACE', null]);
+  assert.deepEqual([result('FETAL_HEART_RATE').value, result('FETAL_HEART_RATE').unit], [142, 'bpm']);
+  assert.equal(result('TETANUS_DOSE').value, 2);
+  assert.equal(result('SYPHILIS').qualitative, 'NEGATIVE', 'a recorded result beats a later pending one');
+
+  // Wrong kinds of result are rejected before they reach the database.
+  for (const bad of [
+    { code: 'HIV', value: 1, resultStatus: 'RECORDED' },
+    { code: 'URINE_PROTEIN', qualitative: 'POSITIVE', resultStatus: 'RECORDED' },
+    { code: 'FETAL_HEART_RATE', qualitative: 'NEGATIVE', resultStatus: 'RECORDED' },
+    { code: 'HIV', qualitative: 'NEGATIVE', resultStatus: 'PENDING' },
+    { code: 'MALARIA_RDT', value: 1, resultStatus: 'RECORDED' },
+  ]) {
+    const r = await call('POST', `/mothers/${harriet.id}/visits`, prossy.accessToken, { ...visit, idemKey: `bad-${uuidv7()}`, id: uuidv7(), observations: [bad] });
+    assert.equal(r.status, 400, `rejects ${JSON.stringify(bad)}`);
+  }
+
+  // A lab result that comes back later.
+  const late = { id: uuidv7(), idemKey: `obs-${uuidv7()}`, code: 'HIV', qualitative: 'NEGATIVE', clientTime: now() };
+  assertContract('POST /mothers/:id/observations', 'request', late);
+  const lr = await call('POST', `/mothers/${harriet.id}/observations`, prossy.accessToken, late);
+  assert.equal(lr.status, 200, JSON.stringify(lr.body));
+  assertContract('POST /mothers/:id/observations', 'response', lr.body);
+
+  // Registration takes optional identifiers and assigns a care ID.
+  const reg = {
+    id: uuidv7(), idemKey: `reg-${uuidv7()}`, facilityId: kam, name: 'Test Mother Lookup', estimatedAge: 26, village: 'Bukoto',
+    phone: '+256700009999', languageCode: 'en', lmp: '2026-09-01', gravida: 1, parity: 0, riskFactors: [],
+    nationalId: 'DEMO-NIN-9999', ancCardNo: 'KAM-ANC-9999',
+    consent: { smsMother: true, shareWithKin: true, postnatalFollowUp: true, readAloud: false, recordedBy: 'Prossy Namugga' },
+    nextOfKin: [{ name: 'Kin One', phone: '+256780009998', relationship: 'Spouse' }, { name: 'Kin Two', phone: '+256780009997', relationship: 'Sister' }],
+    clientTime: now(),
+  };
+  assertContract('POST /mothers', 'request', reg);
+  const created = await call('POST', '/mothers', prossy.accessToken, reg);
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  assert.match(created.body.careId, /^MC-[0-9A-F]{4}-[0-9A-F]{4}$/);
+  assert.deepEqual([created.body.nationalId, created.body.ancCardNo], ['DEMO-NIN-9999', 'KAM-ANC-9999']);
+
+  // Another hospital finds her by exact ID: a summary, no sensitive results, and the lookup is logged.
+  const lookup = async (token, identifier) => call('POST', '/mothers/lookup', token, { identifier });
+  assertContract('POST /mothers/lookup', 'request', { identifier: harriet.careId });
+  const found = await lookup(okello.accessToken, harriet.careId.toLowerCase());
+  assert.equal(found.status, 200, JSON.stringify(found.body));
+  assertContract('POST /mothers/lookup', 'response', found.body);
+  assert.equal(found.body.length, 1);
+  const s = found.body[0];
+  assert.equal(s.motherId, harriet.id);
+  assert.ok(s.facilityName.includes('Kamwokya'));
+  assert.ok(s.results.some((r) => r.code === 'FETAL_HEART_RATE'));
+  assert.ok(!s.results.some((r) => r.code === 'HIV' || r.code === 'SYPHILIS'), 'no sensitive results in a lookup');
+  assert.ok(!/HIV|SYPHILIS/.test(JSON.stringify(s)));
+  assert.equal(s.contacts, undefined, 'no visit history in a lookup');
+  assert.equal((await lookup(okello.accessToken, 'DEMO-NIN-0001')).body[0].motherId, harriet.id, 'national ID works too');
+  assert.deepEqual((await lookup(okello.accessToken, 'MC-0000-0000')).body, []);
+  assert.deepEqual((await lookup(okello.accessToken, 'Nakato')).body, [], 'names are not searchable, only exact IDs');
+  assert.equal((await lookup(undefined, harriet.careId)).status, 401);
+  const adminOnly = (await call('GET', '/me', admin.accessToken)).body.memberships.every((m) => m.role === 'ADMIN');
+  if (adminOnly) assert.equal((await lookup(admin.accessToken, harriet.careId)).status, 403, 'admins without a care role cannot look up');
+  const audit = await prisma.auditEntry.findMany({ where: { action: 'mother.lookup' } });
+  assert.ok(audit.length >= 4);
+  assert.ok(audit.every((a) => !JSON.stringify(a.detail).includes('DEMO-NIN') && !JSON.stringify(a.detail).includes(harriet.careId)), 'the identifier itself is never logged');
+
+  // The receiving clinician gets every result, HIV included, inside the encrypted handover.
+  const ref = await call('POST', '/referrals', prossy.accessToken, {
+    id: uuidv7(), idemKey: `ref-${uuidv7()}`, motherId: harriet.id, fromFacilityId: kam, toFacilityId: nak,
+    reason: 'Review', urgency: 'URGENT', createdAt: now(),
+  });
+  assert.equal(ref.status, 200, JSON.stringify(ref.body));
+  const detail = await call('GET', `/referrals/${ref.body.id}`, okello.accessToken);
+  assertContract('GET /referrals/:id', 'response', detail.body);
+  assert.equal(detail.body.payload.mother.careId, harriet.careId);
+  assert.ok(detail.body.payload.results.some((r) => r.code === 'HIV'), 'the receiving clinician sees HIV status');
+
+  // Never in a message: no alert or SMS mentions a sensitive test.
+  const msgs = await prisma.notification.findMany();
+  assert.ok(msgs.every((n) => !/hiv|syphilis|positive/i.test(n.body)));
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assertContract } from './contract';
+import { assertContract, observationInput, SENSITIVE_CODES } from './contract';
 
 const u = (n: number) => `01900000-0000-7000-8000-${String(n).padStart(12, '0')}`;
 
@@ -30,5 +30,25 @@ describe('wire contract', () => {
   it('the server, not the client, says who is acting', () => {
     expect(() => assertContract('POST /referrals/:id/acknowledge', 'request', { actorName: 'Dr. Okello' })).toThrow();
     expect(() => assertContract('POST /referrals/:id/acknowledge', 'request', {})).not.toThrow();
+  });
+});
+
+describe('v2.3 observations', () => {
+  const ok = (o: Record<string, unknown>) => observationInput.safeParse(o).success;
+  it('takes qualitative answers for HIV, syphilis and urine protein, numbers for the rest', () => {
+    expect(ok({ code: 'HIV', qualitative: 'NEGATIVE', resultStatus: 'RECORDED' })).toBe(true);
+    expect(ok({ code: 'URINE_PROTEIN', qualitative: 'PLUS_2', resultStatus: 'RECORDED' })).toBe(true);
+    expect(ok({ code: 'FETAL_HEART_RATE', value: 140, resultStatus: 'RECORDED' })).toBe(true);
+    expect(ok({ code: 'SYPHILIS', resultStatus: 'NOT_PERFORMED' })).toBe(true);
+  });
+  it('rejects the wrong kind of result and blank recorded results', () => {
+    expect(ok({ code: 'HIV', value: 1, resultStatus: 'RECORDED' })).toBe(false);
+    expect(ok({ code: 'HIV', qualitative: 'TRACE', resultStatus: 'RECORDED' })).toBe(false);
+    expect(ok({ code: 'HB', qualitative: 'NEGATIVE', resultStatus: 'RECORDED' })).toBe(false);
+    expect(ok({ code: 'HB', resultStatus: 'RECORDED' })).toBe(false);
+    expect(ok({ code: 'HB', value: 10, resultStatus: 'PENDING' })).toBe(false);
+  });
+  it('marks HIV and syphilis as sensitive', () => {
+    expect([...SENSITIVE_CODES].sort()).toEqual(['HIV', 'SYPHILIS']);
   });
 });

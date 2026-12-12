@@ -1,6 +1,6 @@
 import type { ReferralPayloadWire } from '@mama-care/shared';
 import type { Tx } from './types';
-import { ageYears, motherInclude, toMotherWire } from './mother-view';
+import { ageYears, latestResults, motherInclude, toMotherWire } from './mother-view';
 
 /**
  * Assembles the typed obstetric payload from the mother's record at the moment of referral
@@ -26,12 +26,14 @@ export async function buildObstetricPayload(
     payload: {
       schemaVersion: 1,
       payloadType: 'obstetric',
-      mother: { code: m.code, name: m.name, ageYears: ageYears(m, sentAt) },
+      mother: { code: m.code, name: m.name, ageYears: ageYears(m, sentAt), careId: m.careId },
       gestationalWeeks,
       bloodGroup: m.bloodGroup,
       latestBp: wire.latestBp,
       latestHb: wire.latestHb,
       flags: wire.flags,
+      // Sensitive results included: the payload is encrypted and only the receiving clinician reads it.
+      results: latestResults(ep, true),
       summary,
       sentBy,
       sentAt: sentAt.toISOString(),

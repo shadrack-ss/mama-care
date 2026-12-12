@@ -8,7 +8,7 @@
  * ladder escalates every 15 s until Dr. Okello (NAK-001) acknowledges.
  */
 import { hash } from '@node-rs/argon2';
-import type { ChainWire } from '@mama-care/shared';
+import { OBSERVATION_UNITS, type ChainWire } from '@mama-care/shared';
 import type { PrismaClient } from '@prisma/client';
 import { uuidv7 } from 'uuidv7';
 import { RiskService } from '../mothers/risk.service';
@@ -104,6 +104,10 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ facilities: numb
       await tx.mother.create({
         data: {
           id: motherId, facilityId: KAM, code: `M-${String(i + 1).padStart(4, '0')}`, name,
+          // Synthetic identifiers only (CLAUDE.md rule 1): DEMO- prefixes can never be a real national ID.
+          careId: `MC-${(0x4a00 + i * 37).toString(16).toUpperCase()}-${(0x1e20 + i * 911).toString(16).toUpperCase().padStart(4, '0')}`,
+          nationalId: i % 3 === 0 ? `DEMO-NIN-${String(i + 1).padStart(4, '0')}` : null,
+          ancCardNo: `KAM-ANC-${String(i + 1).padStart(4, '0')}`,
           village: VILLAGES[i % VILLAGES.length]!, estimatedAge: 18 + ((i * 7) % 20), phone: i === 0 ? '+256700000013' : i % 5 === 3 ? null : `+25677000${String(1000 + i)}`,
           languageCode: language, bloodGroup: i % 6 === 5 ? null : BLOOD[i % BLOOD.length]!, clientTime: t, idemKey: `seed-mother-${i}`,
         },
@@ -155,7 +159,7 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ facilities: numb
           data: { id: contactId, episodeId, facilityId: KAM, type: 'ANC', scheduledAt: d.at, completedAt: d.at, clientTime: d.at, idemKey: `seed-contact-${i}-${j}` },
         });
         const hypertensive = i % 9 === 4 && last;
-        const obs: { code: string; value: number | null; status: 'RECORDED' | 'NOT_PERFORMED' | 'PENDING' }[] = [
+        const obs: { code: string; value: number | string | null; status: 'RECORDED' | 'NOT_PERFORMED' | 'PENDING' }[] = [
           { code: 'BP_SYSTOLIC', value: hypertensive ? 152 : 104 + ((i * 3 + j * 5) % 30), status: 'RECORDED' },
           { code: 'BP_DIASTOLIC', value: hypertensive ? 98 : 64 + ((i * 2 + j * 3) % 20), status: 'RECORDED' },
           { code: 'WEIGHT_KG', value: 54 + (i % 20) + j, status: 'RECORDED' },
@@ -168,11 +172,24 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ facilities: numb
         } else if (i === 0) {
           obs.push({ code: 'HB', value: null, status: 'PENDING' });
         }
+        // v2.3 tests: screening at the first contact, tetanus doses, and the baby's checks from 20 weeks.
+        if (j === 0) {
+          obs.push({ code: 'HIV', value: i === 9 ? 'POSITIVE' : 'NEGATIVE', status: 'RECORDED' });
+          obs.push(i % 8 === 6 ? { code: 'SYPHILIS', value: null, status: 'PENDING' } : { code: 'SYPHILIS', value: 'NEGATIVE', status: 'RECORDED' });
+          obs.push({ code: 'BLOOD_GLUCOSE', value: 4.4 + (i % 9) / 10, status: 'RECORDED' });
+        }
+        if (j < 2) obs.push({ code: 'TETANUS_DOSE', value: j + 1, status: 'RECORDED' });
+        obs.push({ code: 'URINE_PROTEIN', value: hypertensive ? 'PLUS_2' : 'NEGATIVE', status: 'RECORDED' });
+        if (d.week >= 20) {
+          obs.push({ code: 'FETAL_HEART_RATE', value: 128 + ((i + j * 3) % 25), status: 'RECORDED' });
+          obs.push({ code: 'FUNDAL_HEIGHT_CM', value: d.week - 1 + (i % 3), status: 'RECORDED' });
+          obs.push({ code: 'IPTP_DOSE', value: past.filter((p) => p.week >= 20 && p.week <= d.week).length, status: 'RECORDED' });
+        }
         for (const [k, o] of obs.entries()) {
           await tx.observation.create({
             data: {
               id: uuidv7(), contactId, facilityId: KAM, code: o.code, value: o.value === null ? null : String(o.value),
-              unit: o.code.startsWith('BP') ? 'mmHg' : o.code === 'HB' ? 'g/dL' : 'kg', resultStatus: o.status,
+              unit: (OBSERVATION_UNITS as Record<string, string>)[o.code] ?? null, resultStatus: o.status,
               recordedBy: prossy, clientTime: d.at, idemKey: `seed-obs-${i}-${j}-${k}`,
             },
           });
