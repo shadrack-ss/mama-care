@@ -7,11 +7,12 @@ import type { Membership, Session } from "../api/types";
 import { isOpen, stateLabel, urgencyLabel, useNow } from "../lib/labels";
 import { DeliveryRecord } from "../screens/Delivery";
 import { FlagDetail } from "../screens/Flag";
-import { ReferralsScreen, Tracker } from "../screens/Referrals";
+import { ReferralsScreen } from "../screens/Referrals";
 import { Settings } from "../screens/Settings";
 import type { useSync } from "../state/sync";
 import { Icon, type IconName } from "./Icon";
 import { ReferForm } from "./ReferForm";
+import { ReferralStatus } from "./ReferralStatus";
 import { RegisterForm } from "./RegisterForm";
 import { VisitForm } from "./VisitForm";
 
@@ -216,9 +217,8 @@ export function NurseWorkspace({ session, membership, mothers, referrals, pendin
           {page.name === "tracker" && (() => {
             const r = referrals.find((x) => x.id === page.referralId);
             return (
-              <Legacy onBack={() => go({ name: "referrals" })} backLabel="Referrals">
-                {r ? <Tracker referral={r} offline={offline} onRetry={() => void sync.syncNow()} /> : <p className="rd-muted">Referral not found.</p>}
-              </Legacy>
+              r ? <ReferralStatus referral={r} offline={offline} onRetry={() => void sync.syncNow()} onBack={() => go({ name: "referrals" })} onOpenMother={() => openMother(r.motherId)} />
+                : <Legacy onBack={() => go({ name: "referrals" })} backLabel="Referrals"><p className="rd-muted">Referral not found.</p></Legacy>
             );
           })()}
           {page.name === "sync" && (
