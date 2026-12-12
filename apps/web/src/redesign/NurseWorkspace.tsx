@@ -8,10 +8,10 @@ import { isOpen, stateLabel, urgencyLabel, useNow } from "../lib/labels";
 import { DeliveryRecord } from "../screens/Delivery";
 import { FlagDetail } from "../screens/Flag";
 import { CreateReferral, ReferralsScreen, Tracker } from "../screens/Referrals";
-import { RegisterMother } from "../screens/Register";
 import { Settings } from "../screens/Settings";
 import type { useSync } from "../state/sync";
 import { Icon, type IconName } from "./Icon";
+import { RegisterForm } from "./RegisterForm";
 import { VisitForm } from "./VisitForm";
 
 type Sync = ReturnType<typeof useSync>;
@@ -204,9 +204,8 @@ export function NurseWorkspace({ session, membership, mothers, referrals, pendin
               onRefer={() => go({ name: "refer", id: mother.id })} />
           )}
           {page.name === "register" && (
-            <Legacy onBack={() => go({ name: "mothers" })} backLabel="Mothers">
-              <RegisterMother offline={offline} onBack={() => go({ name: "mothers" })} onSubmit={(req) => sync.registerMother(req)} onOpenExisting={(id) => openMother(id)} />
-            </Legacy>
+            <RegisterForm mothers={mothers} offline={offline} onCancel={() => go({ name: "mothers" })} onSubmit={(req) => sync.registerMother(req)}
+              onOpen={(id) => openMother(id)} onRecordVisit={(id) => go({ name: "visit", id })} />
           )}
           {page.name === "referrals" && (
             <Legacy>
