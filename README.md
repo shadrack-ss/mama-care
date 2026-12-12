@@ -41,10 +41,12 @@ pnpm typecheck
 ## Review on a phone (same Wi-Fi)
 
 ```bash
-pnpm dev:web:lan
+pnpm dev:web -- --host
 ```
 
-Open the `https://<your-laptop-IP>:5173` address that Vite prints on the phone and accept the certificate warning once (it is self-signed). HTTPS is needed because the on-phone encryption (WebCrypto) is unavailable over plain `http://<ip>`; the sign-in screen warns if you open it that way. The sign-in screen has **one-tap demo accounts**, so reviewers never type a passphrase. Before any real data is used, build with `VITE_DEMO_LOGIN=false` to remove them. Push alerts and installing the app need a real HTTPS host (not a self-signed LAN address).
+Open the `http://<your-laptop-IP>:5173` address Vite prints on the phone and tap a demo account (no typing). Over plain `http://<ip>` browsers hide the encryption API, so the app runs in **demo mode**: it still works, but data on the phone is stored **unencrypted** and an amber banner says so. Use it with synthetic data only.
+
+For encrypted storage on the phone, run `pnpm dev:web:lan` instead and open the `https://<ip>:5173` address (accept the self-signed certificate warning once). Push alerts and installing the app need a real HTTPS host. Before any real data is used, build with `VITE_DEMO_LOGIN=false` to remove the one-tap accounts, and serve over HTTPS only.
 
 ## Key design decisions (from the SDD)
 

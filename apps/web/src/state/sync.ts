@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import type { DataKey } from "../lib/storage/crypto";
 import type { EntryResult, RuleFlag } from "@mama-care/shared";
 import { useCallback, useEffect, useRef } from "react";
 import { uuidv7 } from "uuidv7";
@@ -101,7 +102,7 @@ export function useSync() {
 }
 
 /** Referrals still in the phone's outbox, shown as "Not yet sent" (REF-6). */
-export async function loadPendingReferrals(key: CryptoKey): Promise<ReferralDto[]> {
+export async function loadPendingReferrals(key: DataKey): Promise<ReferralDto[]> {
   const rows = await db.outbox.where("entity").equals("referral").toArray();
   const out: ReferralDto[] = [];
   for (const r of rows) {
@@ -119,7 +120,7 @@ export async function loadPendingReferrals(key: CryptoKey): Promise<ReferralDto[
 export interface OutboxItem { id: string; label: string; sub: string; sent: boolean }
 
 /** Outbox rows and recently sent items for the sync centre (Figma D5). Decrypted on the phone only. */
-export async function loadOutbox(key: CryptoKey, nameOf: (motherId: string) => string): Promise<OutboxItem[]> {
+export async function loadOutbox(key: DataKey, nameOf: (motherId: string) => string): Promise<OutboxItem[]> {
   type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
   const describe = (entity: string, v: Any): { label: string; sub: string } => {
     switch (entity) {

@@ -1,4 +1,5 @@
 import type { EntryResult } from '@mama-care/shared';
+import type { DataKey } from "../storage/crypto";
 import { uuidv7 } from 'uuidv7';
 import { encryptRecord } from '../storage/crypto';
 import { db, type OutboxRow } from '../storage/db';
@@ -10,7 +11,7 @@ const PRIORITY_ENTITIES = new Set(['referral', 'referral_ack', 'referral_arrive'
  * without the other (SDD 5.1). The screen never waits for the network.
  */
 export async function saveWithOutbox(
-  key: CryptoKey,
+  key: DataKey,
   args: { entity: string; id?: string; facilityId: string; op: OutboxRow['op']; value: unknown },
 ): Promise<string> {
   const id = args.id ?? uuidv7();
