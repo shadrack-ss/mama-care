@@ -36,5 +36,11 @@ Rebuild `packages/shared` (`pnpm build:shared`) after changing it; api and web c
 - pnpm 12 blocks dependency build scripts; allowed ones are listed under `allowBuilds` in `pnpm-workspace.yaml`.
 - Referral endpoints trust `actorId` from the body until M1 (auth) lands. Do not expose publicly before then.
 
+## The contract is executable (do not deviate)
+`packages/shared/src/contract.ts` holds the exact JSON shapes (zod) for every route and `ROUTES`. `docs/api-contract.md` is the human-readable version.
+- **Backend:** every route's real response must pass `assertContract('<METHOD> <path>', 'response', body)` in a test, and every request body must parse with the route's request schema. Do not add, rename or retype a field without changing `contract.ts` first.
+- **Web:** the mock in `apps/web/src/api/mock.ts` is tested against the same schemas, so what the frontend expects is checked on every PR.
+- A change to `contract.ts` or `docs/api-contract.md` needs a PR reviewed by **both** owners (CODEOWNERS enforces it). CI (`.github/workflows/ci.yml`) runs typecheck and tests on every PR.
+
 ## Working agreement
 See `docs/collaboration.md`: one owner per package, short branches per milestone, PRs to `master`, one owner for the Prisma schema and migrations, shared package changed by one person at a time.
