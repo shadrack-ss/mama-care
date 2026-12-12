@@ -260,3 +260,14 @@ details.more { margin-top: 8px; } details.more > summary { cursor: pointer; min-
 @media (min-width: 1280px) {
   .app--staff .list-card { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
 }
+
+/* Mothers search (E2): always reachable, with a result count and a clear button */
+.search-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; background: #fff; border: 1px solid #c9ced9; border-radius: 14px; margin: 0 0 8px; box-shadow: 0 6px 10px -8px #0003; }
+.search-bar:focus-within { border-color: var(--blue); box-shadow: 0 0 0 3px #1f5fad22; }
+.search-ico { padding: 0 4px 0 14px; font-size: 20px; color: var(--sub); }
+.search-bar input { flex: 1; min-width: 0; border: 0; background: none; margin: 0; min-height: 50px; font-size: 16px; outline: none; box-shadow: none; }
+.search-clear { border: 0; background: var(--grey); color: var(--sub); width: 30px; height: 30px; min-height: 0; border-radius: 50%; margin-right: 10px; font-size: 20px; line-height: 1; cursor: pointer; }
+.search-count { margin: 0 0 10px; font-size: 12px; font-weight: 600; color: var(--sub); }
+.mother-main small + small { display: block; margin-top: 1px; }
+.show-more { width: 100%; margin-top: 12px; }
+@media (min-width: 960px) { .search-bar { max-width: 560px; } .show-more { width: auto; min-width: 280px; } }
