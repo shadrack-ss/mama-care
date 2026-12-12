@@ -30,7 +30,8 @@ Built against an in-memory mock of the contract (`apps/web/src/api/mock.ts`). Sw
 - [x] In-app referral alert bar and optional browser notification with no-detail text (stand-in for server Web Push)
 - [x] Encrypted offline cache of mothers and referrals (survives a reload); SMS and push message log per mother, with consent-suppressed entries
 - [ ] Real Web Push (needs server VAPID), SSE (polling every 1 s today), reminder scheduler, family access, chain editor
-- [ ] Switch to the real API (the mock uses numeric mother and facility ids; the API uses UUIDs, so the adapter must map)
+- [x] The mock speaks the exact wire format in `packages/shared/src/contract.ts` (UUID ids, ISO times, upper-case enums) and is tested against it (`mock.contract.test.ts`)
+- [ ] Switch to the real API: add `httpApi.ts` implementing `WireApi` (`apps/web/src/api/wire.ts`) and select it in `api/index.ts`
 
 ## Known gaps
 Referral endpoints still trust `actorId` from the body until M1 lands. The worker records fired steps but sends nothing until the notification service exists. Risk thresholds are provisional (SRS C7/D4). Synthetic data only (D7).

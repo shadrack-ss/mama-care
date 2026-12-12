@@ -1,43 +1,41 @@
-import { facilities, mothers as seedMothers } from "./seed";
-import { ladderAt } from "./ladder";
+import type { MessageWire, MotherWire, ReferralWire, SessionWire } from "@mama-care/shared";
 import { smsMessages } from "../data";
-import {
-  NetworkError,
-  type Api,
-  type CreateReferralInput,
-  type MessageDto,
-  type MotherDto,
-  type ReferralDto,
-  type Session,
-  type Visit,
-} from "./types";
+import { seedNumber, uid } from "./ids";
+import { ladderAt } from "./ladder";
+import { facilities, mothers as seedMothers } from "./seed";
+import { NetworkError } from "./types";
+import type { WireApi } from "./wire";
 
 /**
  * In-memory stand-in for the NestJS API so the PWA can be built against the contract
- * (docs/api-contract.md) before the backend lands. It behaves like the server: it owns
- * referral state, runs the escalation ladder from server time, ignores repeated idempotency
- * keys, and refuses when the network is down. State survives reloads via localStorage.
+ * (docs/api-contract.md) before the backend lands. It speaks the exact wire format of
+ * packages/shared/src/contract.ts (checked by mock.contract.test.ts). It behaves like the
+ * server: it owns referral state, runs the escalation ladder from server time, ignores
+ * repeated idempotency keys, and refuses when the network is down. State survives reloads
+ * via localStorage.
  */
-const KEY = "mama-care-mock-v1";
+const KEY = "mama-care-mock-v2";
 const DEMO_PASSPHRASE = "mamacare-demo"; // synthetic demo accounts only
 
-const ACCOUNTS: Record<string, Session> = {
-  "KAM-001": { user: { id: "u-kam-001", staffId: "KAM-001", name: "Prossy Namugga" }, memberships: [{ facilityId: 1, facilityName: "Kamwokya HC III", role: "NURSING" }] },
-  "NAK-001": { user: { id: "u-nak-001", staffId: "NAK-001", name: "Dr. Okello" }, memberships: [{ facilityId: 2, facilityName: "Nakasero HC IV", role: "CLINICAL" }] },
+const KAM = uid("f", 1), NAK = uid("f", 2), KIS = uid("f", 3), MUK = uid("f", 4), MBA = uid("f", 5);
+
+const ACCOUNTS: Record<string, SessionWire> = {
+  "KAM-001": { user: { id: "u-kam-001", staffId: "KAM-001", name: "Prossy Namugga" }, memberships: [{ facilityId: KAM, facilityName: "Kamwokya HC III", role: "NURSING" }] },
+  "NAK-001": { user: { id: "u-nak-001", staffId: "NAK-001", name: "Dr. Okello" }, memberships: [{ facilityId: NAK, facilityName: "Nakasero HC IV", role: "CLINICAL" }] },
   "ADM-001": { user: { id: "u-adm-001", staffId: "ADM-001", name: "Facility administrator" }, memberships: [
-    { facilityId: 1, facilityName: "Kamwokya HC III", role: "ADMIN" },
-    { facilityId: 2, facilityName: "Nakasero HC IV", role: "ADMIN" },
+    { facilityId: KAM, facilityName: "Kamwokya HC III", role: "ADMIN" },
+    { facilityId: NAK, facilityName: "Nakasero HC IV", role: "ADMIN" },
   ] },
 };
 const PHONES: Record<string, string> = { "+256700100001": "KAM-001", "+256700100002": "NAK-001", "+256700100009": "ADM-001" };
 
 interface StoredReferral {
-  id: string; motherId: number; fromFacilityId: number; toFacilityId: number; reason: string;
-  urgency: "Urgent" | "Routine"; referenceCode: string; dispatchedAt: number; idemKey: string;
+  id: string; motherId: string; fromFacilityId: string; toFacilityId: string; reason: string;
+  urgency: ReferralWire["urgency"]; referenceCode: string; dispatchedAt: number; idemKey: string;
   stage: "OPEN" | "ACKNOWLEDGED" | "ARRIVED" | "CLOSED";
   acknowledgedAt?: number; acknowledgedBy?: string; closedReason?: string;
 }
-interface Db { mothers: MotherDto[]; referrals: StoredReferral[]; messages?: MessageDto[] }
+interface Db { mothers: MotherWire[]; referrals: StoredReferral[]; messages?: MessageWire[] }
 
 let up = true;
 export function setNetwork(isUp: boolean) { up = isUp; }
@@ -48,32 +46,35 @@ function seed(): Db {
   const now = clock();
   const hours = (h: number) => now - h * 3600_000;
   return {
-    mothers: seedMothers.map((m) => ({ ...m, flags: [] })),
+    mothers: seedMothers.map((m) => ({ ...m, risk: m.risk as MotherWire["risk"], flags: [] })),
     referrals: [
-      { id: "r-seed-1", motherId: 1, fromFacilityId: 1, toFacilityId: 2, reason: "Pre-eclampsia suspected", urgency: "Urgent", referenceCode: "K7M2QX", dispatchedAt: hours(5), idemKey: "seed-1", stage: "ACKNOWLEDGED", acknowledgedAt: hours(5) + 40_000, acknowledgedBy: "Dr. Okello" },
-      { id: "r-seed-2", motherId: 4, fromFacilityId: 3, toFacilityId: 5, reason: "Prolonged labour", urgency: "Urgent", referenceCode: "H4PW9D", dispatchedAt: hours(8), idemKey: "seed-2", stage: "ACKNOWLEDGED", acknowledgedAt: hours(8) + 25_000, acknowledgedBy: "Mbarara desk" },
-      { id: "r-seed-3", motherId: 6, fromFacilityId: 1, toFacilityId: 4, reason: "Previous caesarean section", urgency: "Routine", referenceCode: "T3NB6R", dispatchedAt: hours(30), idemKey: "seed-3", stage: "ARRIVED", acknowledgedAt: hours(30) + 90_000, acknowledgedBy: "Mukono desk" },
-      { id: "r-seed-4", motherId: 8, fromFacilityId: 3, toFacilityId: 5, reason: "Severe anaemia review", urgency: "Routine", referenceCode: "C8VZ5E", dispatchedAt: hours(300), idemKey: "seed-4", stage: "CLOSED", acknowledgedAt: hours(300) + 60_000, acknowledgedBy: "Mbarara desk", closedReason: "Treated and discharged" },
+      { id: uid("r", 1), motherId: uid("m", 1), fromFacilityId: KAM, toFacilityId: NAK, reason: "Pre-eclampsia suspected", urgency: "URGENT", referenceCode: "K7M2QX", dispatchedAt: hours(5), idemKey: "seed-1", stage: "ACKNOWLEDGED", acknowledgedAt: hours(5) + 40_000, acknowledgedBy: "Dr. Okello" },
+      { id: uid("r", 2), motherId: uid("m", 4), fromFacilityId: KIS, toFacilityId: MBA, reason: "Prolonged labour", urgency: "URGENT", referenceCode: "H4PW9D", dispatchedAt: hours(8), idemKey: "seed-2", stage: "ACKNOWLEDGED", acknowledgedAt: hours(8) + 25_000, acknowledgedBy: "Mbarara desk" },
+      { id: uid("r", 3), motherId: uid("m", 6), fromFacilityId: KAM, toFacilityId: MUK, reason: "Previous caesarean section", urgency: "ROUTINE", referenceCode: "T3NB6R", dispatchedAt: hours(30), idemKey: "seed-3", stage: "ARRIVED", acknowledgedAt: hours(30) + 90_000, acknowledgedBy: "Mukono desk" },
+      { id: uid("r", 4), motherId: uid("m", 8), fromFacilityId: KIS, toFacilityId: MBA, reason: "Severe anaemia review", urgency: "ROUTINE", referenceCode: "C8VZ5E", dispatchedAt: hours(300), idemKey: "seed-4", stage: "CLOSED", acknowledgedAt: hours(300) + 60_000, acknowledgedBy: "Mbarara desk", closedReason: "Treated and discharged" },
     ],
   };
 }
 
 function load(): Db {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(KEY) : null;
     if (raw) return JSON.parse(raw) as Db;
   } catch { /* fall through to a fresh seed */ }
   const fresh = seed();
-  localStorage.setItem(KEY, JSON.stringify(fresh));
+  save(fresh);
   return fresh;
 }
-function save(db: Db) { localStorage.setItem(KEY, JSON.stringify(db)); }
+function save(db: Db) { if (typeof localStorage !== "undefined") localStorage.setItem(KEY, JSON.stringify(db)); }
 
-function view(r: StoredReferral): ReferralDto {
+const iso = (ms: number) => new Date(ms).toISOString();
+
+function view(r: StoredReferral): ReferralWire {
   const base = {
     id: r.id, motherId: r.motherId, fromFacilityId: r.fromFacilityId, toFacilityId: r.toFacilityId,
-    reason: r.reason, urgency: r.urgency, referenceCode: r.referenceCode, dispatchedAt: r.dispatchedAt,
-    acknowledgedAt: r.acknowledgedAt, acknowledgedBy: r.acknowledgedBy, closedReason: r.closedReason,
+    reason: r.reason, urgency: r.urgency, referenceCode: r.referenceCode, dispatchedAt: iso(r.dispatchedAt),
+    acknowledgedAt: r.acknowledgedAt ? iso(r.acknowledgedAt) : undefined, acknowledgedBy: r.acknowledgedBy,
+    closedReason: r.closedReason,
   };
   if (r.stage !== "OPEN") {
     const state = r.stage === "ACKNOWLEDGED" ? "ACKNOWLEDGED" : r.stage === "ARRIVED" ? "ARRIVED" : "CLOSED";
@@ -82,17 +83,17 @@ function view(r: StoredReferral): ReferralDto {
   const now = clock();
   const p = ladderAt(r.dispatchedAt, now);
   const state = p.level > 1 || p.cycle > 1 ? "ESCALATING" : now - r.dispatchedAt < 1000 ? "DISPATCHED" : "DELIVERED";
-  return { ...base, state, level: p.level, cycle: p.cycle, nextDueAt: p.nextDueAt };
+  return { ...base, state, level: p.level, cycle: p.cycle, nextDueAt: iso(p.nextDueAt) };
 }
 
 const wait = async () => {
-  await new Promise((r) => setTimeout(r, 60));
+  await new Promise((r) => setTimeout(r, typeof localStorage === "undefined" ? 0 : 60));
   if (!up) throw new NetworkError();
 };
 const code = () => Array.from({ length: 6 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)]).join("");
 
-export const mockApi: Api = {
-  async login(identifier, passphrase) {
+export const mockWireApi: WireApi = {
+  async login({ identifier, passphrase }) {
     await wait();
     const staffId = ACCOUNTS[identifier.toUpperCase()] ? identifier.toUpperCase() : PHONES[identifier.replace(/\s/g, "")];
     const session = staffId ? ACCOUNTS[staffId] : undefined;
@@ -101,7 +102,7 @@ export const mockApi: Api = {
   },
   async listMothers() { await wait(); return load().mothers; },
   async listReferrals() { await wait(); return load().referrals.map(view); },
-  async createReferral(input: CreateReferralInput) {
+  async createReferral(input) {
     await wait();
     const db = load();
     const existing = db.referrals.find((r) => r.idemKey === input.idemKey);
@@ -116,23 +117,24 @@ export const mockApi: Api = {
     const mother = db.mothers.find((m) => m.id === r.motherId);
     const from = facilities.find((f) => f.id === r.fromFacilityId)?.name ?? "a facility";
     const to = facilities.find((f) => f.id === r.toFacilityId)?.name ?? "the receiving facility";
-    const at = clock();
-    const mk = (m: Omit<MessageDto, "id" | "motherId" | "at">): MessageDto => ({ id: `${r.id}-${(db.messages ?? []).length}`, motherId: r.motherId, at, ...m });
+    const at = iso(clock());
     db.messages ??= [];
+    const mk = (m: Omit<MessageWire, "id" | "motherId" | "at">): MessageWire =>
+      ({ id: `${r.id}-${db.messages!.length}`, motherId: r.motherId, at, ...m });
     // Alerts carry only the reference code, referring facility and urgency, never clinical detail (MSG-11).
     const alert = `Mama Care: ${r.urgency.toLowerCase()} referral ${r.referenceCode} from ${from}. Open the app to acknowledge.`;
-    db.messages.unshift(mk({ channel: "PUSH", to: "Receiving desk", text: alert, status: "Delivered" }));
-    db.messages.unshift(mk({ channel: "SMS", to: "Receiving desk", text: alert, status: "Delivered" }));
+    db.messages.unshift(mk({ channel: "PUSH", to: "Receiving desk", text: alert, status: "DELIVERED" }));
+    db.messages.unshift(mk({ channel: "SMS", to: "Receiving desk", text: alert, status: "DELIVERED" }));
     // Next of kin hear only that she was referred and where, and only with consent (REG-10, MSG-13).
-    const consented = (r.motherId % 7) !== 0;
+    const consented = seedNumber(r.motherId) % 7 !== 0;
     const kinText = smsMessages.English[2]!.replaceAll("{kin}", mother?.kin ?? "Family").replaceAll("{mother}", mother?.name ?? "her").replaceAll("{facility}", to);
     db.messages.unshift(mk(consented
-      ? { channel: "SMS", to: "Next of kin", text: kinText, status: "Delivered" }
-      : { channel: "SMS", to: "Next of kin", text: kinText, status: "Suppressed", reason: "No SMS consent on record for this contact" }));
+      ? { channel: "SMS", to: "Next of kin", text: kinText, status: "DELIVERED" }
+      : { channel: "SMS", to: "Next of kin", text: kinText, status: "SUPPRESSED", reason: "No SMS consent on record for this contact" }));
     save(db);
     return view(r);
   },
-  async acknowledge(id, actorName) {
+  async acknowledge(id, { actorName }) {
     await wait();
     const db = load();
     const r = db.referrals.find((x) => x.id === id);
@@ -148,7 +150,7 @@ export const mockApi: Api = {
     if (r.stage === "ACKNOWLEDGED") { r.stage = "ARRIVED"; save(db); }
     return view(r);
   },
-  async close(id, reason) {
+  async close(id, { reason }) {
     await wait();
     if (!reason.trim()) throw new Error("A reason is required to close a referral");
     const db = load();
@@ -157,7 +159,7 @@ export const mockApi: Api = {
     r.stage = "CLOSED"; r.closedReason = reason; save(db);
     return view(r);
   },
-  async saveVisit(motherId, visit: Visit, flags) {
+  async saveVisit(motherId, { visit, flags }) {
     await wait();
     const db = load();
     const m = db.mothers.find((x) => x.id === motherId);
@@ -168,7 +170,5 @@ export const mockApi: Api = {
     return m;
   },
   async listMessages(motherId) { await wait(); return (load().messages ?? []).filter((m) => m.motherId === motherId); },
-  async resetDemo() { await wait(); const fresh = seed(); save(fresh); },
+  async resetDemo() { await wait(); save(seed()); },
 };
-
-export const knownFacilities = facilities;

@@ -29,7 +29,7 @@ export function Settings({ language, setLanguage, pendingCount, onSyncNow }: {
       <div className="card settings-card">
         {session && session.memberships.length > 1 && (
           <label>Facility
-            <select value={membership?.facilityId} onChange={(e) => setFacility(Number(e.target.value))}>
+            <select value={membership?.facilityId} onChange={(e) => setFacility(e.target.value)}>
               {session.memberships.map((m) => <option key={m.facilityId} value={m.facilityId}>{m.facilityName} ({m.role.toLowerCase()})</option>)}
             </select>
           </label>

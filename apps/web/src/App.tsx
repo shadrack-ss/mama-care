@@ -5,7 +5,8 @@ import { AlertBar, useReferralAlerts } from "./components/Alerts";
 import { NotYetSentBanner } from "./components/Banners";
 import { loadCache, saveCache } from "./lib/storage/cache";
 import { Back, Button, Detail, RiskTag, SectionTitle, Stat } from "./components/ui";
-import { stateLabel } from "./lib/labels";
+import { isUrgent, stateLabel, urgencyLabel } from "./lib/labels";
+import { uid } from "./api/ids";
 import { ancContactHistory } from "./api/seed";
 import { pregnancySmsSchedule, smsMessages } from "./data";
 import { Admin } from "./screens/Admin";
@@ -48,7 +49,7 @@ function MotherRow({ mother, onClick }: { mother: MotherDto; onClick: () => void
   </button>;
 }
 
-function MothersScreen({ mothers, onOpen }: { mothers: MotherDto[]; onOpen: (id: number) => void }) {
+function MothersScreen({ mothers, onOpen }: { mothers: MotherDto[]; onOpen: (id: string) => void }) {
   const [search, setSearch] = useState("");
   const filtered = mothers.filter((m) => m.name.toLowerCase().includes(search.toLowerCase()));
   return <section>
@@ -170,7 +171,7 @@ function SmsPreview({ mother, messages: log, offline, language, setLanguage, onB
   </section>;
 }
 
-function Inbox({ feedback, mothers, onOpen }: { mothers: MotherDto[]; feedback: { id: number; motherId: number; date: string; checks: string[]; moodScore: number; notes: string }[]; onOpen: (id: number) => void }) {
+function Inbox({ feedback, mothers, onOpen }: { mothers: MotherDto[]; feedback: { id: number; motherId: string; date: string; checks: string[]; moodScore: number; notes: string }[]; onOpen: (id: string) => void }) {
   return <section><div className="page-heading"><p className="eyebrow">Care team</p><h1>Follow-up inbox</h1><p className="muted">Daily postnatal updates submitted by mothers.</p></div>
     <div className="inbox-list">{feedback.length === 0 ? <div className="card empty">No new follow-up updates.</div> : feedback.map((item) => {
       const mother = mothers.find((m) => m.id === item.motherId)!;
@@ -187,9 +188,9 @@ function NextOfKinView({ mother, referral, sharing, language, standalone, onBack
     .replaceAll("{kin}", mother.kin);
   return <section>{!standalone && <Back onClick={onBack} />}<div className="page-heading"><p className="eyebrow">{standalone ? "Next-of-kin access" : "Next-of-kin preview"}</p><h1>Hello, {mother.kin}</h1><p className="muted">Information {mother.name} has chosen to share with you.</p></div>
     {!referral || !sharing.referral ? <div className="card empty">No referral update has been shared.</div> : <div className="card kin-referral">
-      <div className="card-heading"><div><p className="eyebrow">Referral update</p><h2>A referral has been made for {mother.name}</h2></div>{sharing.urgency && <span className={`tag ${referral.urgency === "Urgent" ? "tag--high" : "tag--low"}`}>{referral.urgency}</span>}</div>
+      <div className="card-heading"><div><p className="eyebrow">Referral update</p><h2>A referral has been made for {mother.name}</h2></div>{sharing.urgency && <span className={`tag ${isUrgent(referral.urgency) ? "tag--high" : "tag--low"}`}>{urgencyLabel(referral.urgency)}</span>}</div>
       {sharing.facility && facility && <div className="kin-facility"><span>Receiving facility</span><strong>{facility.name}</strong><small>{facility.location}</small></div>}
-      {sharing.instructions && <div className="kin-instruction"><strong>{referral.urgency === "Urgent" ? "Go now" : "Please prepare to go"}</strong><span>Go with {mother.name} and bring her clinic card.</span></div>}
+      {sharing.instructions && <div className="kin-instruction"><strong>{isUrgent(referral.urgency) ? "Go now" : "Please prepare to go"}</strong><span>Go with {mother.name} and bring her clinic card.</span></div>}
       {sharing.reminders && <div className="kin-message"><small>{language} message</small><p>{reminder}</p></div>}
     </div>}
     <p className="restricted-note">Clinical and personal health details are not available in this view.</p>
@@ -201,12 +202,12 @@ function App() {
   const sync = useSync();
   const qc = useQueryClient();
   const [screen, setScreen] = useState<Screen>("home");
-  const [selectedMotherId, setSelectedMotherId] = useState(13);
+  const [selectedMotherId, setSelectedMotherId] = useState(uid("m", 13));
   const [selectedReferralId, setSelectedReferralId] = useState<string>("");
   const [language, setLanguage] = useState("English");
-  const [feedback, setFeedback] = useState<{ id: number; motherId: number; date: string; checks: string[]; moodScore: number; notes: string }[]>([]);
-  const [husbands, setHusbands] = useState<Record<number, { name: string; phone: string }>>({});
-  const [kinSharing, setKinSharing] = useState<Record<number, Record<string, boolean>>>({});
+  const [feedback, setFeedback] = useState<{ id: number; motherId: string; date: string; checks: string[]; moodScore: number; notes: string }[]>([]);
+  const [husbands, setHusbands] = useState<Record<string, { name: string; phone: string }>>({});
+  const [kinSharing, setKinSharing] = useState<Record<string, Record<string, boolean>>>({});
 
   const signedIn = !!session && !!membership;
   const motherQ = useQuery({ queryKey: ["mothers"], queryFn: () => api.listMothers(), enabled: signedIn && !offline, staleTime: 5000 });
@@ -230,11 +231,11 @@ function App() {
   const referrals = useMemo(() => [...pending, ...serverRefs], [pending, serverRefs]);
 
   const role = membership?.role ?? "NURSING";
-  const facilityId = membership?.facilityId ?? 1;
+  const facilityId = membership?.facilityId ?? "";
   const alerts = useReferralAlerts(serverRefs, facilityId, signedIn && role !== "ADMIN");
   const selectedMother = mothers.find((m) => m.id === selectedMotherId) ?? mothers[0];
   const openCount = serverRefs.filter((r) => r.nextDueAt !== null).length;
-  const urgentCount = serverRefs.filter((r) => r.urgency === "Urgent" && r.nextDueAt !== null && r.toFacilityId === facilityId).length;
+  const urgentCount = serverRefs.filter((r) => isUrgent(r.urgency) && r.nextDueAt !== null && r.toFacilityId === facilityId).length;
 
   useEffect(() => { if (role === "ADMIN") setScreen("admin"); else setScreen("home"); }, [session?.user.id, role]);
 
@@ -242,7 +243,7 @@ function App() {
     ? [{ label: "Dashboard", screen: "admin" as Screen, icon: "▦" }, { label: "Referrals", screen: "referrals" as Screen, icon: "⇄" }, { label: "Settings", screen: "settings" as Screen, icon: "⚙" }]
     : navItems, [role]);
 
-  function openMother(id: number) { setSelectedMotherId(id); setScreen("profile"); }
+  function openMother(id: string) { setSelectedMotherId(id); setScreen("profile"); }
 
   if (!signedIn) return <div className="app"><main className="main main--signin"><SignIn /></main></div>;
   if (locked || !key) return <div className="app"><main className="main main--signin"><Unlock /></main></div>;

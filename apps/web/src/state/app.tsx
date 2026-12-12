@@ -11,7 +11,7 @@ export const IDLE_LOCK_MS = 5 * 60 * 1000;
 interface AppState {
   session: Session | null;
   membership: Membership | null;
-  setFacility: (facilityId: number) => void;
+  setFacility: (facilityId: string) => void;
   /** Data key, in memory only while unlocked (SDD 8.2). */
   key: CryptoKey | null;
   locked: boolean;
@@ -33,7 +33,7 @@ export const useApp = () => {
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
-  const [facilityId, setFacilityId] = useState<number | null>(null);
+  const [facilityId, setFacilityId] = useState<string | null>(null);
   const [key, setKey] = useState<CryptoKey | null>(null);
   const [locked, setLocked] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);

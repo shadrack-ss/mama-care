@@ -13,7 +13,7 @@ type Op =
   | { entity: "referral_ack"; value: { id: string; actor: string } }
   | { entity: "referral_arrive"; value: { id: string } }
   | { entity: "referral_close"; value: { id: string; reason: string } }
-  | { entity: "visit"; value: { motherId: number; visit: Visit; flags: RuleFlag[] } };
+  | { entity: "visit"; value: { motherId: string; visit: Visit; flags: RuleFlag[] } };
 
 /**
  * Every write lands in the encrypted outbox first and is sent after; a screen never waits
@@ -38,7 +38,7 @@ export function useSync() {
               case "referral_ack": { const a = v as { id: string; actor: string }; await api.acknowledge(a.id, a.actor); break; }
               case "referral_arrive": await api.arrive((v as { id: string }).id); break;
               case "referral_close": { const c = v as { id: string; reason: string }; await api.close(c.id, c.reason); break; }
-              case "visit": { const x = v as { motherId: number; visit: Visit; flags: RuleFlag[] }; await api.saveVisit(x.motherId, x.visit, x.flags); break; }
+              case "visit": { const x = v as { motherId: string; visit: Visit; flags: RuleFlag[] }; await api.saveVisit(x.motherId, x.visit, x.flags); break; }
             }
             results.push({ idemKey: row.idemKey, status: "accepted", syncSeq: 0 });
           } catch (e) {
@@ -65,7 +65,7 @@ export function useSync() {
 
   const enqueue = useCallback(async (op: Op, id?: string) => {
     if (!key || !membership) throw new Error("Phone is locked");
-    await saveWithOutbox(key, { entity: op.entity, id, facilityId: String(membership.facilityId), op: "create", value: op.value });
+    await saveWithOutbox(key, { entity: op.entity, id, facilityId: membership.facilityId, op: "create", value: op.value });
     await syncNow();
     void qc.invalidateQueries({ queryKey: ["pending"] });
   }, [key, membership, syncNow, qc]);
@@ -79,7 +79,7 @@ export function useSync() {
     acknowledge: (id: string, actor: string) => enqueue({ entity: "referral_ack", value: { id, actor } }),
     arrive: (id: string) => enqueue({ entity: "referral_arrive", value: { id } }),
     close: (id: string, reason: string) => enqueue({ entity: "referral_close", value: { id, reason } }),
-    saveVisit: (motherId: number, visit: Visit, flags: RuleFlag[]) => enqueue({ entity: "visit", value: { motherId, visit, flags } }),
+    saveVisit: (motherId: string, visit: Visit, flags: RuleFlag[]) => enqueue({ entity: "visit", value: { motherId, visit, flags } }),
   };
 }
 

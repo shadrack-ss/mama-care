@@ -24,7 +24,7 @@ async function show(text: string) {
  * This is the fallback the plan names for when Web Push does not fire on a demo phone; the
  * server will send the real push (VAPID) with the same no-detail text.
  */
-export function useReferralAlerts(referrals: ReferralDto[], facilityId: number, enabled: boolean) {
+export function useReferralAlerts(referrals: ReferralDto[], facilityId: string, enabled: boolean) {
   const seen = useRef(new Map<string, number>());
   const first = useRef(true);
   const [alerts, setAlerts] = useState<AlertItem[]>([]);

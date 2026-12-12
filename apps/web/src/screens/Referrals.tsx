@@ -3,16 +3,16 @@ import { facilities, type MotherDto, type ReferralDto } from "../api";
 import { LadderBadge } from "../components/Banners";
 import { FlagList } from "./Anc";
 import { Back, Button } from "../components/ui";
-import { formatDuration, isOpen, stateLabel, useNow } from "../lib/labels";
+import { formatDuration, isOpen, isUrgent, stateLabel, urgencyLabel, useNow } from "../lib/labels";
 
-const facilityName = (id: number) => facilities.find((f) => f.id === id)?.name ?? "Unknown facility";
+const facilityName = (id: string) => facilities.find((f) => f.id === id)?.name ?? "Unknown facility";
 
 export function CreateReferral({ mother, fromFacilityId, offline, onBack, onSend }: {
-  mother: MotherDto; fromFacilityId: number; offline: boolean; onBack: () => void;
-  onSend: (f: { urgency: "Urgent" | "Routine"; toFacilityId: number; reason: string }) => Promise<void>;
+  mother: MotherDto; fromFacilityId: string; offline: boolean; onBack: () => void;
+  onSend: (f: { urgency: "URGENT" | "ROUTINE"; toFacilityId: string; reason: string }) => Promise<void>;
 }) {
   const receiving = facilities.filter((f) => ["HC IV", "RRH"].includes(f.level) && f.id !== fromFacilityId);
-  const [urgency, setUrgency] = useState<"Urgent" | "Routine">("Urgent");
+  const [urgency, setUrgency] = useState<"URGENT" | "ROUTINE">("URGENT");
   const [toFacilityId, setTo] = useState(receiving[0]!.id);
   const [reason, setReason] = useState(mother.flags.some((f) => f.ruleCode.startsWith("BP")) ? "Pre-eclampsia suspected" : "");
   const [error, setError] = useState("");
@@ -31,10 +31,10 @@ export function CreateReferral({ mother, fromFacilityId, offline, onBack, onSend
       <div className="page-heading"><p className="eyebrow">Referral · {mother.name}</p><h1>Create referral</h1><p className="muted">Send a clear handover to the receiving team.</p></div>
       <form className="card form-card" onSubmit={submit}>
         <fieldset><legend>Urgency</legend><div className="toggle">
-          <button type="button" className={urgency === "Urgent" ? "urgent selected" : ""} role="switch" aria-checked={urgency === "Urgent"} onClick={() => setUrgency("Urgent")}>Urgent</button>
-          <button type="button" className={urgency === "Routine" ? "routine selected" : ""} role="switch" aria-checked={urgency === "Routine"} onClick={() => setUrgency("Routine")}>Routine</button>
+          <button type="button" className={urgency === "URGENT" ? "urgent selected" : ""} role="switch" aria-checked={urgency === "URGENT"} onClick={() => setUrgency("URGENT")}>Urgent</button>
+          <button type="button" className={urgency === "ROUTINE" ? "routine selected" : ""} role="switch" aria-checked={urgency === "ROUTINE"} onClick={() => setUrgency("ROUTINE")}>Routine</button>
         </div></fieldset>
-        <label>Receiving facility<select value={toFacilityId} onChange={(e) => setTo(Number(e.target.value))}>{receiving.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
+        <label>Receiving facility<select value={toFacilityId} onChange={(e) => setTo(e.target.value)}>{receiving.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
         <label>Reason for referral<textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} />{error && <small className="error">{error}</small>}</label>
 
         <div className="card payload" aria-label="What the receiving clinician will see">
@@ -77,7 +77,7 @@ export function Tracker({ referral, mother, onBack }: { referral: ReferralDto; m
       <LadderBadge referral={referral} />
       <div className="card referral-summary">
         <div>
-          <span className={`tag ${referral.urgency === "Urgent" ? "tag--high" : "tag--low"}`}>{referral.urgency}</span>
+          <span className={`tag ${isUrgent(referral.urgency) ? "tag--high" : "tag--low"}`}>{urgencyLabel(referral.urgency)}</span>
           <h2>{mother?.name ?? "Mother"}</h2><p>{facilityName(referral.toFacilityId)}</p>
         </div>
         <dl>
@@ -104,7 +104,7 @@ const OUTCOMES = ["Delivered safely, mother and baby well", "Treated and dischar
 
 /** Receiving desk and sent list, with live server-derived timers (M3). */
 export function ReferralsScreen({ referrals, mothers, facilityId, actor, onAction, onTrack }: {
-  referrals: ReferralDto[]; mothers: MotherDto[]; facilityId: number; actor: string;
+  referrals: ReferralDto[]; mothers: MotherDto[]; facilityId: string; actor: string;
   onAction: (a: { type: "ack" | "arrive" | "close"; id: string; reason?: string }) => Promise<void>;
   onTrack: (id: string) => void;
 }) {
@@ -130,9 +130,9 @@ export function ReferralsScreen({ referrals, mothers, facilityId, actor, onActio
           const open = isOpen(r);
           const canAct = tab === "in";
           return (
-            <article className={`card referral-card ${open && r.urgency === "Urgent" ? "urgent-card" : ""}`} key={r.id}>
-              {open && <div className="urgent-heading">{r.urgency} · awaiting acknowledgement</div>}
-              <div className="referral-top"><div><h2>{m?.name ?? "Mother"}</h2><p>{r.reason}</p></div><span className={`tag ${r.urgency === "Urgent" ? "tag--high" : "tag--low"}`}>{r.urgency}</span></div>
+            <article className={`card referral-card ${open && isUrgent(r.urgency) ? "urgent-card" : ""}`} key={r.id}>
+              {open && <div className="urgent-heading">{urgencyLabel(r.urgency)} · awaiting acknowledgement</div>}
+              <div className="referral-top"><div><h2>{m?.name ?? "Mother"}</h2><p>{r.reason}</p></div><span className={`tag ${isUrgent(r.urgency) ? "tag--high" : "tag--low"}`}>{urgencyLabel(r.urgency)}</span></div>
               <LadderBadge referral={r} />
               <div className="meta"><span>From <b>{facilityName(r.fromFacilityId)}</b></span><span>Status <b>{stateLabel(r)}</b></span></div>
               {m && <div className="latest"><span>Blood group <b>{m.bloodGroup}</b></span><span>Latest BP <b>{m.latestBp}</b></span><span>Haemoglobin <b className={m.latestHb === "Not performed" ? "not-performed" : ""}>{m.latestHb}</b></span></div>}
