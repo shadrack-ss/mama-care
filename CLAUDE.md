@@ -1,0 +1,40 @@
+# Mama Care: context for any Claude session
+
+Read this first, then `docs/build-plan.pdf` (scope, milestones, demo script), `docs/api-contract.md` and `docs/collaboration.md`.
+
+## What this is
+Offline-first PWA + NestJS/PostgreSQL backend for maternal care coordination at HC II/III level in Uganda. The pitch is **Sun 13 Dec 2026, 16:00 (Africa/Kampala)**. The demo path is: register a mother, flag an unresolved haemoglobin result, refer her offline, sync, escalate every 15 s until the receiving desk acknowledges, then record arrival and outcome. Everything not on that path waits until after the pitch (cut order is in the build plan).
+
+## Layout
+- `apps/web`: React 19 + Vite + Tailwind 4 PWA and `/admin` routes. Screens come from the Figma Make code (`src/App.tsx`, `src/data.ts`). Offline store and outbox in `src/lib`.
+- `apps/api`: NestJS + Prisma. Entrypoints `main.ts` (API) and `worker.ts` (escalation worker).
+- `packages/shared`: zod schemas, types, referral state machine, risk rules. **The contract between web and api.**
+- Source documents: `docs/` (build plan, and the SRS/SDD/diagrams if added).
+
+## Rules that are not negotiable
+1. **Synthetic data only** until the D7 legal review. Never add real patient data, in code, seeds, fixtures or screenshots.
+2. **Roles are checked on the server** on every request. The phone only displays what the server returns.
+3. **Push and SMS carry no patient detail**: facility name and a short reference code only.
+4. **The referral engine is domain-agnostic** (`packages/shared`, `apps/api/src/referral`): no maternal fields in it.
+5. **Flags inform, clinicians decide.** The risk engine returns flags only and can never block a workflow. A missing required result is its own `UNRESOLVED` flag, never silence.
+6. **Escalation state lives in the database**, never in memory. Timers come from the server; the clock is injectable for tests.
+7. **Clinical thresholds are provisional** (`packages/shared/src/risk/default-rules.ts`). Do not present them as validated.
+8. Secrets come from environment variables, never the repo. `.env` is git-ignored.
+
+## Commands
+```bash
+pnpm install && pnpm build:shared
+pnpm db:up && pnpm db:migrate && pnpm db:seed   # Postgres on localhost:5434
+pnpm dev:api | pnpm dev:worker | pnpm dev:web
+pnpm test && pnpm typecheck
+```
+Rebuild `packages/shared` (`pnpm build:shared`) after changing it; api and web consume its `dist`.
+
+## Gotchas
+- Prisma refuses `migrate reset` from an agent without the owner's consent. Use `prisma migrate diff --script` + `migrate deploy`, or ask the owner.
+- Local Postgres uses port 5434 (5432 and 5433 are taken on the owner's machine).
+- pnpm 12 blocks dependency build scripts; allowed ones are listed under `allowBuilds` in `pnpm-workspace.yaml`.
+- Referral endpoints trust `actorId` from the body until M1 (auth) lands. Do not expose publicly before then.
+
+## Working agreement
+See `docs/collaboration.md`: one owner per package, short branches per milestone, PRs to `main`, one owner for the Prisma schema and migrations, shared package changed by one person at a time.
