@@ -13,6 +13,7 @@
     "typecheck": "pnpm -r typecheck",
     "dev:api": "pnpm --filter @mama-care/api start:dev",
     "dev:worker": "pnpm --filter @mama-care/api start:worker:dev",
+    "tunnel": "cloudflared tunnel --url http://localhost:3000",
     "dev:web": "pnpm --filter @mama-care/web dev",
     "dev:web:lan": "HTTPS=1 pnpm --filter @mama-care/web dev",
     "db:up": "docker compose up -d postgres",
