@@ -3,26 +3,26 @@
  * their own styles. Palette: calm, muted blues; colour is used for meaning, not decoration.
  */
 .rd {
-  /* Brand: deep blue. */
-  --rd-blue-950: #0f2740;
-  --rd-blue-900: #16324f;
-  --rd-blue-800: #1d4266;
-  --rd-blue-700: #24527d; /* primary */
-  --rd-blue-600: #2f6394; /* primary hover */
-  --rd-blue-500: #4a7aa8;
-  --rd-blue-200: #c9d8e8;
-  --rd-blue-100: #e3ecf5;
-  --rd-blue-50: #f1f5fa;
+  /* Brand: bright, soft blue (#2563eb). */
+  --rd-blue-950: #0f172a;
+  --rd-blue-900: #1e3a8a;
+  --rd-blue-800: #1e40af;
+  --rd-blue-700: #2563eb; /* primary */
+  --rd-blue-600: #1d4ed8; /* primary hover */
+  --rd-blue-500: #3b82f6;
+  --rd-blue-200: #bfdbfe;
+  --rd-blue-100: #dbeafe;
+  --rd-blue-50: #eff6ff;
   /* Warm accent: soft clay. */
-  --rd-clay: #2f6394;
-  --rd-clay-bg: #e3ecf5;
-  --rd-bg: #f6f8fb;
+  --rd-clay: #1d4ed8;
+  --rd-clay-bg: #dbeafe;
+  --rd-bg: #f8fafc;
   --rd-surface: #ffffff;
   --rd-border: #e2e8f0;
-  --rd-border-strong: #cfd8e3;
-  --rd-text: #172636;
-  --rd-muted: #5d6d7e;
-  --rd-faint: #8a98a8;
+  --rd-border-strong: #cbd5e1;
+  --rd-text: #0f172a;
+  --rd-muted: #64748b;
+  --rd-faint: #94a3b8;
   /* Status: red urgent, amber escalating, green answered or safe, neutral no answer. Same on every screen. */
   --rd-red: #b42318;
   --rd-red-bg: #fdeceb;
@@ -1030,7 +1030,7 @@ button.rd-stat:hover { box-shadow: var(--rd-shadow-lg); transform: translateY(-1
 .rd-btn { border-radius: 10px; min-height: 44px; transition: background .15s ease, box-shadow .15s ease, transform .1s ease; }
 .rd-btn--sm { min-height: 36px; }
 .rd-btn:active:not(:disabled) { transform: translateY(1px); }
-.rd-btn--primary { box-shadow: 0 1px 2px rgba(16, 39, 64, 0.12), 0 6px 16px -8px rgba(91, 38, 114, 0.55); }
+.rd-btn--primary { box-shadow: 0 1px 2px rgba(16, 39, 64, 0.12), 0 6px 16px -8px rgba(37, 99, 235, 0.45); }
 .rd :focus-visible { outline: 3px solid var(--rd-blue-500); outline-offset: 2px; border-radius: 8px; }
 .rd input:focus-visible, .rd select:focus-visible, .rd textarea:focus-visible { outline: 3px solid var(--rd-blue-100); outline-offset: 0; }
 .rd-nav button[aria-current="page"] { box-shadow: inset 3px 0 0 var(--rd-clay); }
@@ -1180,15 +1180,15 @@ button.rd-stat:hover { box-shadow: var(--rd-shadow-lg); transform: translateY(-1
 
 /* ================= mother and family app: same warm theme ================= */
 .fam-theme {
-  --bg: #f6f8fb; --pink: #e3ecf5; --maroon: #1d4266; --ink: #172636; --sub: #5d6d7e; --line: #e2e8f0;
-  --blue: #24527d; --blue-ink: #1d4266; --blue-tint: #e3ecf5; --rose: #fdeceb; --rose-ink: #b42318; --rose-line: #f1cfcb;
+  --bg: #f8fafc; --pink: #dbeafe; --maroon: #1e40af; --ink: #172636; --sub: #5d6d7e; --line: #e2e8f0;
+  --blue: #2563eb; --blue-ink: #1e40af; --blue-tint: #dbeafe; --rose: #fdeceb; --rose-ink: #b42318; --rose-line: #f1cfcb;
   --amber: #fdf3e1; --amber-ink: #a15c07; --green: #e6f5ee; --green-ink: #0b7a4b; --grey: #eef1f5;
-  min-height: 100vh; background: radial-gradient(70% 40% at 50% 0%, rgba(47, 99, 148, 0.10) 0%, transparent 70%), #f6f8fb;
+  min-height: 100vh; background: radial-gradient(70% 40% at 50% 0%, rgba(47, 99, 148, 0.10) 0%, transparent 70%), #f8fafc;
   font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: var(--ink);
 }
 .fam-theme .app { background: transparent; box-shadow: none; }
 .fam-theme .appbar { background: transparent; border: 0; }
-.fam-theme .appbar-title { font-family: Fraunces, Georgia, serif; font-weight: 600; font-size: 26px; letter-spacing: -0.01em; color: #0f2740; }
+.fam-theme .appbar-title { font-family: Fraunces, Georgia, serif; font-weight: 600; font-size: 26px; letter-spacing: -0.01em; color: #0f172a; }
 .fam-theme .appbar-sub { font-size: 15px; color: var(--sub); }
 .fam-theme .main { padding-top: 8px; }
 .fam-theme .fcard { border-radius: 18px; padding: 18px; border-color: var(--line); box-shadow: 0 1px 2px rgba(16, 39, 64, 0.04), 0 6px 18px -10px rgba(16, 39, 64, 0.14); }
@@ -1197,26 +1197,33 @@ button.rd-stat:hover { box-shadow: var(--rd-shadow-lg); transform: translateY(-1
 .fam-theme .cap { font-size: 12px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--sub); }
 .fam-theme .big { font-family: Fraunces, Georgia, serif; font-size: 22px; font-weight: 600; font-variant-numeric: lining-nums; }
 .fam-theme .prog { height: 12px; background: var(--blue-tint); }
-.fam-theme .prog i { background: linear-gradient(90deg, #2f6394, #24527d); }
+.fam-theme .prog i { background: linear-gradient(90deg, #1d4ed8, #2563eb); }
 .fam-theme .fcard.referred { background: #fff8f7; border-color: var(--rose-line); box-shadow: inset 4px 0 0 #b42318, 0 6px 18px -10px rgba(180, 35, 24, 0.3); }
 .fam-theme .fcard.referred .cap { color: #b42318; }
-.fam-theme .fcard.referred .link { color: #24527d; font-weight: 600; }
-.fam-theme .soft-btn { min-height: 56px; border: 1px solid var(--line); border-radius: 16px; background: #fff; color: #1d4266; font-weight: 700; font-size: 16px; box-shadow: 0 1px 2px rgba(16, 39, 64, 0.05); }
+.fam-theme .fcard.referred .link { color: #2563eb; font-weight: 600; }
+.fam-theme .soft-btn { min-height: 56px; border: 1px solid var(--line); border-radius: 16px; background: #fff; color: #1e40af; font-weight: 700; font-size: 16px; box-shadow: 0 1px 2px rgba(16, 39, 64, 0.05); }
 .fam-theme .help-btn { min-height: 56px; border-radius: 16px; background: #b42318; font-weight: 700; font-size: 16px; box-shadow: 0 8px 20px -10px rgba(180, 35, 24, 0.6); }
 .fam-theme .stop-share { color: #b42318; font-weight: 700; }
 .fam-theme .rstep.done span { background: #0b7a4b; }
-.fam-theme .yn button.on { background: #24527d; border-color: #24527d; }
+.fam-theme .yn button.on { background: #2563eb; border-color: #2563eb; }
 .fam-theme .button { min-height: 52px; border-radius: 14px; font-weight: 700; }
-.fam-theme .button--primary { background: #24527d; border-color: #24527d; color: #fff; }
-.fam-theme .button--outline { background: #fff; border: 1px solid #cfd8e3; color: #1d4266; }
-.fam-theme .always-private { background: #f1f5fa; border-color: #c9d8e8; border-radius: 16px; }
+.fam-theme .button--primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+.fam-theme .button--outline { background: #fff; border: 1px solid #cfd8e3; color: #1e40af; }
+.fam-theme .always-private { background: #eff6ff; border-color: #bfdbfe; border-radius: 16px; }
 .fam-theme .note { border-radius: 14px; }
 .fam-theme .bottom-nav { background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(10px); border-top: 1px solid var(--line); box-shadow: 0 -8px 24px -16px rgba(16, 39, 64, 0.25); }
 .fam-theme .bottom-nav button { color: var(--sub); font-weight: 600; }
-.fam-theme .bottom-nav button.active { color: #24527d; }
-.fam-theme .bottom-nav button.active span { color: #2f6394; }
-.fam-theme :focus-visible { outline: 3px solid #4a7aa8; outline-offset: 2px; }
+.fam-theme .bottom-nav button.active { color: #2563eb; }
+.fam-theme .bottom-nav button.active span { color: #1d4ed8; }
+.fam-theme :focus-visible { outline: 3px solid #3b82f6; outline-offset: 2px; }
 .fam-skeleton { display: grid; gap: 12px; padding-top: 40px; }
-.fam-skeleton i { display: block; height: 96px; border-radius: 18px; background: linear-gradient(90deg, #eef2f7 0%, #f6f8fb 50%, #eef2f7 100%); background-size: 200% 100%; animation: fam-sk 1.2s linear infinite; }
+.fam-skeleton i { display: block; height: 96px; border-radius: 18px; background: linear-gradient(90deg, #eef2f7 0%, #f8fafc 50%, #eef2f7 100%); background-size: 200% 100%; animation: fam-sk 1.2s linear infinite; }
 @keyframes fam-sk { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .fam-skeleton i { animation: none; } }
+
+/* Landing: the first minimal version, clean sans-serif headings, soft shadows. */
+.rd-landing h1, .rd-landing h2, .rd-landing h3, .rd-landing .rd-brand strong { font-family: inherit; }
+.rd .rd-landing .rd-hero h1 { font-weight: 700; letter-spacing: -0.02em; }
+.rd-landing .rd-brand strong { font-size: 15px; font-weight: 700; }
+.rd-landing .rd-card, .rd-landing .rd-l-card { box-shadow: none; }
+.rd-landing .rd-btn--primary { box-shadow: none; }
