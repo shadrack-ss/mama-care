@@ -35,16 +35,7 @@ export function DeskDashboard({ referrals, facilityId, facility, onOpen, onArriv
 
   return (
     <div className="rd-page">
-      {waiting.length > 0 && (
-        <button type="button" className="rd-desk-alarm" onClick={() => onOpen(waiting[0]!.id)}>
-          <span className="rd-desk-alarm__icon"><Icon name="alert" size={22} /></span>
-          <span className="rd-desk-alarm__text">
-            <strong>{waiting.length === 1 ? `${waiting[0]!.motherName} is being referred to you` : `${waiting.length} referrals are waiting for you`}</strong>
-            <small>Unanswered for {mmss(now - waiting[0]!.dispatchedAt)} · the alert climbs to the next person every 15 seconds until someone here answers.</small>
-          </span>
-          <span className="rd-btn rd-btn--lg rd-desk-alarm__cta">Open and acknowledge</span>
-        </button>
-      )}
+      <IncomingAlarm referrals={referrals} facilityId={facilityId} onOpen={onOpen} />
 
       <div className="rd-stats">
         <div className={`rd-stat ${waiting.length ? "rd-stat--red" : ""}`}><span className="rd-stat__label"><span className="rd-stat__icon"><Icon name="alert" size={16} /></span>Waiting for you</span><span className="rd-stat__value">{waiting.length}</span><span className="rd-stat__hint">Not yet acknowledged</span></div>
@@ -212,5 +203,23 @@ export function IncomingReferral({ id, offline, onBack, onAcknowledge, onArrive,
         </div>
       </aside>
     </div>
+  );
+}
+
+/** Red banner shown wherever staff are (dashboard or incoming page) while a referral to this facility is unanswered. */
+export function IncomingAlarm({ referrals, facilityId, onOpen }: { referrals: ReferralDto[]; facilityId: string; onOpen: (id: string) => void }) {
+  const now = useNow(500);
+  const waiting = referrals.filter((r) => r.toFacilityId === facilityId && !r.notYetSent && isOpen(r))
+    .sort((a, b) => a.dispatchedAt - b.dispatchedAt);
+  if (waiting.length === 0) return null;
+  return (
+    <button type="button" className="rd-desk-alarm" onClick={() => onOpen(waiting[0]!.id)}>
+      <span className="rd-desk-alarm__icon"><Icon name="alert" size={22} /></span>
+      <span className="rd-desk-alarm__text">
+        <strong>{waiting.length === 1 ? `${waiting[0]!.motherName} is being referred to you` : `${waiting.length} referrals are waiting for you`}</strong>
+        <small>Unanswered for {mmss(now - waiting[0]!.dispatchedAt)} · the alert climbs to the next person every 15 seconds until someone here answers.</small>
+      </span>
+      <span className="rd-btn rd-btn--lg rd-desk-alarm__cta">Open and acknowledge</span>
+    </button>
   );
 }
