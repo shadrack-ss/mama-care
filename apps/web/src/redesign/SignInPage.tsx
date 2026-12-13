@@ -8,40 +8,47 @@ import { Icon } from "./Icon";
 const DEMO_LOGIN = import.meta.env.VITE_DEMO_LOGIN !== "false";
 const DEMO_PASSPHRASE = "mamacare-demo";
 const DEMO = [
-  { id: "KAM-001", name: "Prossy", role: "Nurse", place: "Kamwokya HC III" },
-  { id: "NAK-001", name: "Dr. Okello", role: "Hospital doctor", place: "Nakasero HC IV" },
-  { id: "MUK-001", name: "Dr. Ssali", role: "Hospital doctor", place: "Mukono HC IV" },
-  { id: "ADM-001", name: "Admin", role: "Facility admin", place: "All facilities" },
+  { id: "KAM-001", name: "Prossy", role: "Nurse", kind: "nurse", place: "Kamwokya HC III" },
+  { id: "NAK-001", name: "Dr. Okello", role: "Hospital doctor", kind: "doctor", place: "Nakasero HC IV" },
+  { id: "MUK-001", name: "Dr. Ssali", role: "Hospital doctor", kind: "doctor", place: "Mukono HC IV" },
+  { id: "ADM-001", name: "Admin", role: "Facility admin", kind: "admin", place: "All facilities" },
 ] as const;
 
+/** A faint heartbeat line that draws itself slowly across the brand panel (still when reduce motion is on). */
+function Heartbeat() {
+  const beat = "M0 210 H150 l14 -10 l12 10 h14 l10 -62 l14 112 l12 -70 l10 20 h48 l10 -8 l10 8 H420 l14 -10 l12 10 h14 l10 -62 l14 112 l12 -70 l10 20 h48 l10 -8 l10 8 H800";
+  return (
+    <svg className="rd-auth__ecg" viewBox="0 0 800 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="rd-ecg-fade" x1="0" x2="1" y1="0" y2="0">
+          <stop offset="0" stopColor="#bfdbfe" stopOpacity="0" />
+          <stop offset="0.5" stopColor="#bfdbfe" stopOpacity="0.55" />
+          <stop offset="1" stopColor="#bfdbfe" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path className="rd-auth__curve" d="M-20 330 C 180 270, 320 380, 520 310 S 760 250, 820 290" />
+      <path className="rd-auth__curve rd-auth__curve--2" d="M-20 90 C 160 140, 360 40, 560 100 S 760 150, 820 110" />
+      <path className="rd-auth__beat-base" d={beat} />
+      <path className="rd-auth__beat" d={beat} stroke="url(#rd-ecg-fade)" pathLength={1} />
+    </svg>
+  );
+}
+
 /**
- * Split-screen frame for every way in (staff and family): the story on the left, the form on the
- * right. Fits one screen on a laptop; on a phone the left side becomes a short header band.
+ * Frame for every staff way in (sign-in, unlock, choose facility, alerts): a calm brand panel on the
+ * left, the form on the right. On a phone the panel is hidden and the brand sits above the form.
  */
 export function AuthLayout({ children, onHome }: { children: ReactNode; onHome?: () => void }) {
   return (
     <div className="rd rd-auth">
       <aside className="rd-auth__brand">
-        <div className="rd-auth__logo">
-          <span className="rd-auth__tile"><img src="/logo-mark.svg" alt="" width={30} height={32} /></span>
-          <div><strong>Mama Care</strong><small>Maternal referrals · Uganda</small></div>
+        <Heartbeat />
+        <div className="rd-auth__mark">
+          <span className="rd-auth__glow" aria-hidden="true" />
+          <img src="/logo-mark.svg" alt="" width={96} height={104} />
+          <h2>Mama Care</h2>
+          <p>Maternal referrals · Uganda</p>
         </div>
-
-        <div className="rd-auth__story">
-          <h2>Every referral answered.</h2>
-          <p>When a nurse refers a mother, the hospital is alerted at once, and the alert keeps climbing until someone takes responsibility.</p>
-        </div>
-
-        <div className="rd-auth__live" aria-hidden="true">
-          <div className="rd-auth__live-head"><span className="rd-auth__pulse" />Live referral · Urgent</div>
-          <ol>
-            <li><time>0:00</time>On-duty doctor</li>
-            <li><time>0:15</time>Next nurse</li>
-            <li><time>0:30</time>Facility in-charge</li>
-            <li className="ack"><time>0:38</time>Acknowledged by Dr. Okello <Icon name="check" size={15} /></li>
-          </ol>
-        </div>
-
         <p className="rd-auth__foot">Demo with synthetic data only.</p>
       </aside>
 
@@ -49,7 +56,14 @@ export function AuthLayout({ children, onHome }: { children: ReactNode; onHome?:
         {onHome && (
           <button type="button" className="rd-auth__home" onClick={onHome}><Icon name="back" size={15} />Home</button>
         )}
-        <div className="rd-auth__form">{children}</div>
+        <div className="rd-auth__form">
+          <div className="rd-auth__mobile-brand">
+            <img src="/logo-mark.svg" alt="" width={56} height={60} />
+            <strong>Mama Care</strong>
+            <small>Maternal referrals · Uganda</small>
+          </div>
+          {children}
+        </div>
       </main>
     </div>
   );
@@ -60,14 +74,22 @@ export function StaffSignIn({ onFamily, onHome }: { onFamily: () => void; onHome
   const [identifier, setIdentifier] = useState("");
   const [passphrase, setPassphrase] = useState("");
   const [show, setShow] = useState(false);
-  const [error, setError] = useState("");
+  const [errors, setErrors] = useState<{ id?: string; pass?: string }>({});
   const [busy, setBusy] = useState("");
+  const [forgot, setForgot] = useState(false);
 
   async function go(id: string, pass: string, tag: string) {
-    setError(""); setBusy(tag);
+    setErrors({}); setBusy(tag);
     try { await signIn(id.trim(), pass); }
-    catch (err) { setError((err as Error).message); }
+    catch (err) { setErrors({ pass: (err as Error).message || "That staff ID and passphrase do not match. Check them and try again." }); }
     finally { setBusy(""); }
+  }
+  function submit() {
+    const e: { id?: string; pass?: string } = {};
+    if (!identifier.trim()) e.id = "Enter your staff ID or phone number.";
+    if (passphrase.length < 8) e.pass = passphrase ? "Your passphrase has at least 8 characters." : "Enter your passphrase.";
+    if (e.id || e.pass) { setErrors(e); return; }
+    void go(identifier, passphrase, "form");
   }
 
   return (
@@ -75,37 +97,54 @@ export function StaffSignIn({ onFamily, onHome }: { onFamily: () => void; onHome
       <h1>Welcome back</h1>
       <p className="rd-auth__sub">Sign in with your staff ID or phone number.</p>
 
-      <form className="rd-auth__fields" onSubmit={(e) => { e.preventDefault(); void go(identifier, passphrase, "form"); }}>
-        <label>Staff ID or phone
-          <input value={identifier} onChange={(e) => setIdentifier(e.target.value)} placeholder="e.g. KAM-001" autoComplete="username" autoCapitalize="characters" required />
-        </label>
-        <label>Passphrase
-          <span className="rd-auth__pass">
-            <input type={show ? "text" : "password"} value={passphrase} onChange={(e) => setPassphrase(e.target.value)} autoComplete="current-password" minLength={8} required />
-            <button type="button" onClick={() => setShow(!show)}>{show ? "Hide" : "Show"}</button>
+      <form className="rd-auth__fields" noValidate onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        <div className="rd-field">
+          <label htmlFor="rd-staff-id">Staff ID or phone</label>
+          <span className={`rd-field__box ${errors.id ? "is-error" : ""}`}>
+            <Icon name="badge" size={18} />
+            <input id="rd-staff-id" value={identifier} onChange={(e) => setIdentifier(e.target.value)} placeholder="e.g. KAM-001" autoComplete="username"
+              autoCapitalize="characters" aria-invalid={!!errors.id} aria-describedby={errors.id ? "rd-staff-id-err" : undefined} />
           </span>
-        </label>
-        {error && <p role="alert" className="rd-auth__error"><Icon name="alert" size={16} />{error}</p>}
-        <button type="submit" className="rd-btn rd-btn--primary rd-btn--lg" disabled={!!busy}>{busy === "form" ? "Signing in…" : "Sign in"}</button>
-        <p className="rd-auth__hint">Forgot your passphrase? Ask your facility administrator. Your role and facility come from your account.</p>
+          {errors.id && <p id="rd-staff-id-err" className="rd-field__error" role="alert"><Icon name="alert" size={15} />{errors.id}</p>}
+        </div>
+        <div className="rd-field">
+          <label htmlFor="rd-staff-pass">Passphrase</label>
+          <span className={`rd-field__box ${errors.pass ? "is-error" : ""}`}>
+            <Icon name="lock" size={18} />
+            <input id="rd-staff-pass" type={show ? "text" : "password"} value={passphrase} onChange={(e) => setPassphrase(e.target.value)} autoComplete="current-password"
+              aria-invalid={!!errors.pass} aria-describedby={errors.pass ? "rd-staff-pass-err" : undefined} />
+            <button type="button" className="rd-field__eye" onClick={() => setShow(!show)} aria-label={show ? "Hide passphrase" : "Show passphrase"} aria-pressed={show}>
+              <Icon name={show ? "eyeOff" : "eye"} size={18} />
+            </button>
+          </span>
+          {errors.pass && <p id="rd-staff-pass-err" className="rd-field__error" role="alert"><Icon name="alert" size={15} />{errors.pass}</p>}
+        </div>
+        <button type="button" className="rd-auth__forgot" aria-expanded={forgot} onClick={() => setForgot(!forgot)}>Forgot your passphrase?</button>
+        {forgot && <p className="rd-auth__forgot-note">Ask your facility administrator to reset it. They will give you a one-time passphrase.</p>}
+        <button type="submit" className="rd-auth__submit" disabled={!!busy} aria-busy={busy === "form"}>
+          {busy === "form" ? <><span className="rd-spinner" aria-hidden="true" />Signing in…</> : "Sign in"}
+        </button>
+        <p className="rd-auth__hint">Your role and facility come from your account.</p>
       </form>
 
       {DEMO_LOGIN && (
         <div className="rd-auth__demo">
           <div className="rd-auth__divider"><span>Or try a demo account</span></div>
-          <div className="rd-auth__demo-grid">
+          <div className="rd-demo-cards">
             {DEMO.map((d) => (
-              <button key={d.id} type="button" disabled={!!busy} onClick={() => void go(d.id, DEMO_PASSPHRASE, d.id)}>
-                <span className="rd-avatar">{d.name.replace("Dr. ", "").slice(0, 1)}</span>
-                <span><strong>{busy === d.id ? "Signing in…" : d.name}</strong><small>{d.role}</small></span>
+              <button key={d.id} type="button" className={`rd-demo-card rd-demo-card--${d.kind} ${busy === d.id ? "is-selected" : ""}`} disabled={!!busy}
+                aria-pressed={busy === d.id} onClick={() => void go(d.id, DEMO_PASSPHRASE, d.id)}>
+                <span className="rd-demo-card__avatar">{busy === d.id ? <span className="rd-spinner rd-spinner--dark" aria-hidden="true" /> : d.name.replace("Dr. ", "").slice(0, 1)}</span>
+                <strong>{d.name}</strong><small>{d.role}</small>
               </button>
             ))}
           </div>
         </div>
       )}
 
-      <button type="button" className="rd-auth__switch" onClick={onFamily}>
-        <Icon name="heart" size={16} /><span>Mother or family? <b>Sign in with your phone</b></span><Icon name="chevron" size={15} />
+      <button type="button" className="rd-auth__switch rd-auth__switch--family" onClick={onFamily}>
+        <span className="rd-auth__switch-icon"><Icon name="heart" size={18} /></span>
+        <span>Mother or family? <b>Sign in with your phone</b></span><Icon name="chevron" size={16} />
       </button>
     </AuthLayout>
   );

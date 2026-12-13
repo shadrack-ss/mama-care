@@ -45,9 +45,12 @@ export function httpWireApi(baseUrl: string): WireApi {
     let data: unknown = undefined;
     try { data = text ? JSON.parse(text) : undefined; } catch { /* non-JSON error page */ }
     if (!res.ok) {
-      const e = (data ?? {}) as { message?: string | string[]; code?: string; error?: string };
-      const msg = Array.isArray(e.message) ? e.message.join(", ") : e.message ?? e.error ?? `Request failed (${res.status})`;
-      throw new ApiError(res.status, msg, e.code);
+      // The contract's error body is { error: { code, message } }; older Nest errors are { message, error }.
+      const raw = (data ?? {}) as { message?: string | string[]; code?: string; error?: string | { code?: string; message?: string } };
+      const nested = typeof raw.error === "object" && raw.error !== null ? raw.error : undefined;
+      const message = nested?.message ?? raw.message ?? (typeof raw.error === "string" ? raw.error : undefined);
+      const msg = Array.isArray(message) ? message.join(", ") : message ?? `Request failed (${res.status})`;
+      throw new ApiError(res.status, msg, nested?.code ?? raw.code);
     }
     if (import.meta.env.DEV && route in ROUTES) assertContract(route, "response", data);
     return data as T;
