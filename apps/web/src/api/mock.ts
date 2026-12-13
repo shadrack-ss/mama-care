@@ -1,4 +1,4 @@
-import { evaluate, type FamilyViewWire, type LoginResponse, type ReferralPayloadWire } from "@mama-care/shared";
+import { evaluate, normalizePhone, phoneKey, type MotherProfileWire, type FamilyViewWire, type LoginResponse, type ReferralPayloadWire } from "@mama-care/shared";
 import type {
   AccessWire, MotherSummaryWire, FlagDetailWire, TimelineEntryWire, AdminUserWire, AuditEntryWire, ChainWire, DuplicateCandidateWire, MessageWire, MotherWire, ReferralWire, SessionWire } from "@mama-care/shared";
 import { pregnancySmsSchedule, smsMessages } from "../data";
@@ -48,6 +48,8 @@ interface StoredReferral {
   acknowledgedAt?: number; acknowledgedBy?: string; closedReason?: string; closedState?: ReferralWire["state"];
 }
 interface Db {
+  /** What the edit form shows beyond the mother's list row: kin, identifiers, her yes to texts. */
+  profiles?: Record<string, MotherProfileWire>;
   community?: MemCommunity;
   mothers: MotherWire[]; referrals: StoredReferral[]; messages?: MessageWire[];
   users?: AdminUserWire[]; chains?: Record<string, ChainWire>; audit?: AuditEntryWire[];
@@ -178,6 +180,7 @@ function whoAmI(): Who {
   return { kind, key: `U:${s.user.id}`, motherId: null, name: staffDisplayName(kind, s.user.name), facility: at.facilityName, userId: s.user.id };
 }
 function fail401(): never { throw new Error("Sign in again"); }
+function fail(message: string): never { throw new Error(message); }
 /** The community store, seeded the first time it is opened. */
 function comm(db: Db): MemCommunity { return (db.community ??= seedCommunity(clock())); }
 const digits = (p: string) => p.replace(/\D/g, "");
@@ -805,10 +808,58 @@ export const mockWireApi: WireApi = {
     const m: MotherWire = {
       id: req.id, code: motherCode(req.id), dueStatus: "ON_TRACK", name: req.name, age, gravida: req.gravida, anc: 0, edd: req.edd ?? new Date(Date.parse(req.lmp!) + 280 * 86_400_000).toISOString().slice(0, 10), village: req.village,
       risk: req.riskFactors.length ? "ELEVATED" : "NONE", bloodGroup: req.bloodGroup ?? null,
-      kin: req.nextOfKin[0]!.name, phone: req.phone ?? null, latestBp: null, latestHb: null, latestWeightKg: null, lastContactAt: null, flags: [],
+      kin: req.nextOfKin[0]!.name, phone: req.phone ? normalizePhone(req.phone) : null, latestBp: null, latestHb: null, latestWeightKg: null, lastContactAt: null, flags: [],
     };
     db.mothers.unshift(m);
+    (db.profiles ??= {})[m.id] = {
+      id: m.id, name: m.name, village: m.village, phone: m.phone, languageCode: req.languageCode, bloodGroup: m.bloodGroup, dateOfBirth: req.dateOfBirth ?? null, estimatedAge: req.dateOfBirth ? null : (req.estimatedAge ?? null),
+      nationalId: req.nationalId ?? null, ancCardNo: req.ancCardNo ?? null, edd: m.edd, gravida: req.gravida, parity: req.parity, smsMother: req.consent.smsMother && !!m.phone,
+      nextOfKin: req.nextOfKin.map((k, i) => ({ id: uid("u", 6000 + i), name: k.name, phone: normalizePhone(k.phone), relationship: k.relationship })),
+    };
     log(db, "Registered mother", `${motherCode(m.id)} · ${m.name}`, "Created");
+    save(db);
+    return motherView(db, m);
+  },
+
+  async motherProfile(motherId) {
+    await wait();
+    const db = load();
+    const m = db.mothers.find((x) => x.id === motherId) ?? fail("Mother not found");
+    const made = db.profiles?.[motherId];
+    if (made) return { ...made, name: m.name, village: m.village, phone: m.phone, bloodGroup: m.bloodGroup, edd: m.edd, gravida: m.gravida };
+    // A seeded mother: what the list row knows, plus two next of kin in the mock's usual number pattern.
+    const kin = (i: number, name: string, rel: string) => ({ id: uid("u", 6000 + (seedNumber(m.id) % 1000) * 2 + i), name, phone: m.phone ? normalizePhone(m.phone.replace("700", "780")) : "+256780000000", relationship: rel });
+    return { id: m.id, name: m.name, village: m.village, phone: m.phone, languageCode: "en" as const, bloodGroup: m.bloodGroup, dateOfBirth: null, estimatedAge: m.age, nationalId: null, ancCardNo: null, edd: m.edd, gravida: m.gravida, parity: Math.max(0, m.gravida - 1), smsMother: !!m.phone, nextOfKin: [kin(0, m.kin ?? "Next of kin", "Spouse"), kin(1, "Sister", "Sister")] };
+  },
+  async updateMother(motherId, req) {
+    await wait();
+    const db = load();
+    const m = db.mothers.find((x) => x.id === motherId) ?? fail("Mother not found");
+    const prof = await this.motherProfile(motherId);
+    if (req.phone) {
+      const phone = normalizePhone(req.phone);
+      if (db.mothers.some((o) => o.id !== motherId && o.phone && phoneKey(o.phone) === phoneKey(phone))) throw new Error("Another mother already has this phone number. Check it is the right number.");
+    }
+    const age = req.dateOfBirth ? Math.floor((clock() - Date.parse(req.dateOfBirth)) / (365.25 * 86_400_000)) : req.estimatedAge ?? m.age;
+    if (age < 18) throw new Error("A guardian is required when the mother is under 18 (REG-13)");
+    if (req.name) m.name = req.name;
+    if (req.village) m.village = req.village;
+    if (req.phone !== undefined) m.phone = req.phone === null ? null : normalizePhone(req.phone);
+    if (req.bloodGroup !== undefined) m.bloodGroup = req.bloodGroup;
+    if (req.edd) m.edd = req.edd;
+    if (req.gravida) m.gravida = req.gravida;
+    m.age = age;
+    const next: MotherProfileWire = { ...prof, ...Object.fromEntries(Object.entries(req).filter(([k, v]) => v !== undefined && k !== "nextOfKin")) } as MotherProfileWire;
+    next.phone = m.phone; next.name = m.name; next.village = m.village;
+    if (req.dateOfBirth) { next.dateOfBirth = req.dateOfBirth; next.estimatedAge = null; }
+    if (req.estimatedAge !== undefined) { next.estimatedAge = req.estimatedAge; next.dateOfBirth = null; }
+    next.smsMother = (req.smsMother ?? prof.smsMother) && !!m.phone;
+    if (req.nextOfKin) {
+      next.nextOfKin = prof.nextOfKin.map((k) => { const e = req.nextOfKin!.find((x) => x.id === k.id); return e ? { ...k, name: e.name, phone: normalizePhone(e.phone), relationship: e.relationship } : k; });
+      m.kin = next.nextOfKin[0]?.name ?? m.kin;
+    }
+    (db.profiles ??= {})[motherId] = next;
+    log(db, "Edited mother", `${motherCode(m.id)} · fields: ${Object.keys(req).join(", ")}`);
     save(db);
     return motherView(db, m);
   },

@@ -119,6 +119,8 @@ export function httpWireApi(baseUrl: string): WireApi {
     listMessages: (motherId) => call("GET /mothers/:id/messages", `/mothers/${e(motherId)}/messages`),
     resetDemo: () => post("POST /admin/demo/reset", "/admin/demo/reset"),
     registerMother: (req) => post("POST /mothers", "/mothers", req),
+    motherProfile: (id) => call("GET /mothers/:id/profile", `/mothers/${e(id)}/profile`),
+    updateMother: (id, req) => call("PUT /mothers/:id", `/mothers/${e(id)}`, req),
     duplicateCheck: (req) => post("POST /mothers/duplicate-check", "/mothers/duplicate-check", req),
     adminDashboard: () => call("GET /admin/dashboard", "/admin/dashboard"),
     adminUsers: () => call("GET /admin/users", "/admin/users"),

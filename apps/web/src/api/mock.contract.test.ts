@@ -540,3 +540,31 @@ describe("texting the mother and next of kin (NOT-8)", () => {
     }
   });
 });
+
+describe("editing a mother (REG-13)", () => {
+  it("lists her editable fields and saves changes, one way for phones", async () => {
+    const id = uid("m", 13);
+    await api.login({ identifier: "KAM-001", passphrase: "mamacare-demo" });
+    const prof = await api.motherProfile(id);
+    assertContract("GET /mothers/:id/profile", "response", prof);
+    expect(prof.nextOfKin).toHaveLength(2);
+    const ask = { village: "Kisenyi", phone: "0771 009 200", gravida: 3, smsMother: true, nextOfKin: [{ ...prof.nextOfKin[0]!, phone: "0781 009 201", name: "Partner New" }] };
+    assertContract("PUT /mothers/:id", "request", ask);
+    const m = await api.updateMother(id, ask);
+    assertContract("PUT /mothers/:id", "response", m);
+    expect([m.village, m.phone, m.gravida]).toEqual(["Kisenyi", "+256771009200", 3]);
+    const after = await api.motherProfile(id);
+    expect(after.nextOfKin[0]).toMatchObject({ name: "Partner New", phone: "+256781009201" });
+    expect(after.smsMother).toBe(true);
+  });
+
+  it("refuses another mother's number and bad requests", async () => {
+    await api.login({ identifier: "KAM-001", passphrase: "mamacare-demo" });
+    const [a, b] = [uid("m", 13), uid("m", 3)];
+    const theirs = (await api.motherProfile(b)).phone;
+    if (theirs) await expect(api.updateMother(a, { phone: theirs.replace("+256", "0") })).rejects.toThrow(/Another mother/);
+    for (const bad of [{}, { dateOfBirth: "2000-01-01", estimatedAge: 20 }, { careId: "MC-AAAA-BBBB" }, { phone: "123" }]) {
+      expect(() => assertContract("PUT /mothers/:id", "request", bad), JSON.stringify(bad)).toThrow();
+    }
+  });
+});

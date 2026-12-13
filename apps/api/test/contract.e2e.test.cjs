@@ -1272,3 +1272,77 @@ test('contract: community, mothers and clinicians ask and reply without identity
     assert.ok(!everything.includes(secret), `a response leaked: ${secret}`);
   }
 });
+
+test('contract: a mother is edited by her own facility, phones are saved one way, nothing but field names is logged (REG-13)', async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const nurse = await login('KAM-001');
+  const doctor = await login('NAK-001');
+  const kam = nurse.session.memberships[0].facilityId;
+  const reg = {
+    id: uuidv7(), idemKey: `reg-${uuidv7()}`, facilityId: kam, name: 'Edit Test Synthetic', estimatedAge: 24, village: 'Bukoto', languageCode: 'en',
+    phone: '0770 009 100', lmp: new Date(Date.now() - 100 * 864e5).toISOString().slice(0, 10), gravida: 2, parity: 1, riskFactors: [],
+    consent: { smsMother: true, shareWithKin: true, postnatalFollowUp: true, readAloud: true, recordedBy: 'Prossy' },
+    nextOfKin: [{ name: 'Partner', phone: '0780 009 101', relationship: 'Spouse' }, { name: 'Sister', phone: '+256780009102', relationship: 'Sister' }],
+    clientTime: now(),
+  };
+  const made = await call('POST', '/mothers', nurse.accessToken, reg);
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  const id = made.body.id;
+  assert.equal(made.body.phone, '+256770009100', 'the number she typed with spaces is saved as +256');
+
+  const prof = await call('GET', `/mothers/${id}/profile`, nurse.accessToken);
+  assert.equal(prof.status, 200);
+  assertContract('GET /mothers/:id/profile', 'response', prof.body);
+  assert.deepEqual(prof.body.nextOfKin.map((k) => k.phone), ['+256780009101', '+256780009102']);
+  assert.ok(prof.body.smsMother && prof.body.edd && prof.body.gravida === 2);
+  assert.equal((await call('GET', `/mothers/${id}/profile`, doctor.accessToken)).status, 403, 'another facility cannot read or edit her profile');
+  assert.equal((await call('PUT', `/mothers/${id}`, doctor.accessToken, { village: 'Elsewhere' })).status, 403);
+
+  // Edit: name, phone in a different spelling, a kin's number, due date and gravida.
+  const kinId = prof.body.nextOfKin[0].id;
+  const ask = { name: 'Edited Name Synthetic', village: 'Kisenyi', phone: '+256 771 009 200', edd: '2027-03-01', gravida: 3, bloodGroup: 'O+', nationalId: 'CF9000000EDIT', nextOfKin: [{ id: kinId, name: 'Partner New', phone: '0781 009 201', relationship: 'Husband' }] };
+  assertContract('PUT /mothers/:id', 'request', ask);
+  const up = await call('PUT', `/mothers/${id}`, nurse.accessToken, ask);
+  assert.equal(up.status, 200, JSON.stringify(up.body));
+  assertContract('PUT /mothers/:id', 'response', up.body);
+  assert.deepEqual([up.body.name, up.body.village, up.body.phone, up.body.edd, up.body.gravida, up.body.bloodGroup], ['Edited Name Synthetic', 'Kisenyi', '+256771009200', '2027-03-01', 3, 'O+']);
+  const after = await call('GET', `/mothers/${id}/profile`, nurse.accessToken);
+  const kinAfter = after.body.nextOfKin.find((k) => k.id === kinId);
+  assert.deepEqual([kinAfter.name, kinAfter.phone, kinAfter.relationship, after.body.nationalId], ['Partner New', '+256781009201', 'Husband', 'CF9000000EDIT']);
+  const ids = await prisma.mother.findUnique({ where: { id } });
+  assert.ok(ids.careId && ids.code === made.body.code, 'her Mama Care ID and code do not change');
+
+  // The log names the fields and nothing she told us.
+  const log = await prisma.auditEntry.findMany({ where: { action: 'mother.update', entityId: id } });
+  assert.equal(log.length, 1);
+  const text = JSON.stringify(log[0].detail);
+  for (const f of ['name', 'village', 'phone', 'edd', 'gravida', 'bloodGroup', 'nationalId']) assert.ok(text.includes(`"${f}"`), `field ${f} is listed`);
+  for (const secret of ['Edited', 'Kisenyi', '771009200', 'CF9000000EDIT', '2027-03-01', 'Partner New']) assert.ok(!text.includes(secret), `the log must not hold ${secret}`);
+  // Saving the same thing again changes nothing and logs nothing.
+  assert.equal((await call('PUT', `/mothers/${id}`, nurse.accessToken, { village: 'Kisenyi' })).status, 200);
+  assert.equal((await prisma.auditEntry.count({ where: { action: 'mother.update', entityId: id } })), 1);
+
+  // Phone: another mother's number is refused; clearing is allowed; texts need a fresh yes.
+  const other = await prisma.mother.findFirst({ where: { id: { not: id }, phone: { not: null } } });
+  assert.equal((await call('PUT', `/mothers/${id}`, nurse.accessToken, { phone: other.phone.replace('+256', '0') })).status, 409, 'a number another mother has, in any spelling');
+  assert.equal((await call('PUT', `/mothers/${id}`, nurse.accessToken, { phone: '12ab' })).status, 400);
+  const cleared = await call('PUT', `/mothers/${id}`, nurse.accessToken, { phone: null });
+  assert.equal(cleared.body.phone, null);
+  assert.equal((await call('GET', `/mothers/${id}/profile`, nurse.accessToken)).body.smsMother, false, 'without a phone she cannot be texted');
+  await call('PUT', `/mothers/${id}`, nurse.accessToken, { phone: '0772009300', smsMother: true });
+  assert.equal((await call('GET', `/mothers/${id}/profile`, nurse.accessToken)).body.smsMother, true);
+  const consents = await prisma.consent.findMany({ where: { motherId: id, purpose: 'SMS_MOTHER' }, orderBy: { grantedAt: 'asc' } });
+  assert.ok(consents.length >= 2, 'consent is appended, never edited');
+
+  // Her number now works for sign-in and the old one does not.
+  const rc = await call('POST', '/family/request-code', undefined, { phone: '0772 009 300' });
+  assert.ok(rc.body.demoCode, 'the new number gets a code');
+  assert.equal((await call('POST', '/family/request-code', undefined, { phone: '0770 009 100' })).body.demoCode, undefined, 'the old number is nobody now');
+
+  // Age rules and unknown things.
+  assert.equal((await call('PUT', `/mothers/${id}`, nurse.accessToken, { estimatedAge: 16 })).status, 422, 'a minor needs a guardian on record');
+  assert.equal((await call('PUT', `/mothers/${id}`, nurse.accessToken, { nextOfKin: [{ id: uuidv7(), name: 'X', phone: '0780000000', relationship: 'Y' }] })).status, 422);
+  assert.equal((await call('PUT', `/mothers/${id}`, nurse.accessToken, {})).status, 400, 'nothing to change');
+  assert.equal((await call('PUT', `/mothers/${id}`, nurse.accessToken, { careId: 'MC-AAAA-BBBB' })).status, 400, 'her ID is not editable');
+  assert.equal((await call('PUT', `/mothers/${id}`, undefined, { village: 'x' })).status, 401);
+});

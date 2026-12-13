@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
 import type {
   AccessEmergencyRequest,
   AccessGrantRequest,
@@ -8,6 +8,7 @@ import type {
   RecordDeliveryRequest,
   RecordObservationRequest,
   RegisterMotherRequest,
+  UpdateMotherRequest,
 } from '@mama-care/shared';
 import { CurrentUser, type AuthUser } from '../auth/current-user';
 import { ContractBody } from '../common/zod.pipe';
@@ -30,6 +31,18 @@ export class MothersController {
   @Get('mothers')
   list(@CurrentUser() user: AuthUser) {
     return this.mothers.list(user);
+  }
+
+  /** The editable fields of one mother, for the edit form. */
+  @Get('mothers/:id/profile')
+  profile(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.mothers.profile(user, id);
+  }
+
+  /** Her own facility's nurses and doctors correct what is on her record. Audited by field name, never value. */
+  @Put('mothers/:id')
+  update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body(new ContractBody('PUT /mothers/:id')) body: UpdateMotherRequest) {
+    return this.mothers.update(user, id, body);
   }
 
   @Post('mothers')

@@ -1,4 +1,4 @@
-# API contract (v2.9)
+# API contract (v2.10)
 
 **The source of truth is `packages/shared/src/contract.ts`** (zod schemas and the `ROUTES` registry). This file explains it. If they disagree, the schema wins and this file is fixed in the same PR. v2 reshapes the contract around a real server after the backend owner's review: it is database-shaped, not screen-shaped.
 
@@ -56,6 +56,8 @@ There is **no device approval**: the administrator already controls who can acce
 | `GET /mothers/:id/messages` **(schema)** | Message log with status; `SUPPRESSED` when consent is missing | later |
 | `POST /mothers/:id/messages` **(schema)** | **v2.8.** A nurse or doctor at her own facility texts the mother or a next of kin: `{ idemKey, to: "MOTHER" \| "KIN", kinId?, template: "VISIT_REMINDER" \| "COME_TO_CLINIC" \| "CALL_CLINIC" \| "CUSTOM", text?, visitOn? }`. `text` only with `CUSTOM` (at most 140 characters). Medical words are refused with 422 (the SMS sender blocks them: CLAUDE.md rule 3). Someone who did not agree to SMS is recorded as `SUPPRESSED` with the reason. At most 10 a day per mother (429). Idempotent on `idemKey`. Returns the message-log entry | demo |
 | `GET /mothers/:id/recipients` **(schema)** | **v2.8.** Who can be texted about her (her and each next of kin) with masked phones and whether they agreed to SMS | demo |
+| `GET /mothers/:id/profile` **(schema)** | **v2.10.** The fields her own facility may edit, with full phones: name, village, phone, language, blood group, date of birth or age, national ID, ANC card number, due date, gravida, parity, her yes to texts, and her two next of kin with ids. Another facility gets 403 | nurse or doctor at her facility |
+| `PUT /mothers/:id` **(schema)** | **v2.10.** Change any of those fields (strict body, at least one; `null` clears phone, blood group, national ID, ANC card). Phones are saved as `+256XXXXXXXXX`. 409 if another mother has that number in any spelling; 422 if she would become a minor with no guardian, or a next of kin is not hers. `smsMother` appends a consent entry. Her Mama Care ID, visits and results cannot be sent (400). Audit `mother.update` lists field names only | nurse or doctor at her facility |
 | `GET /community/me` **(schema)** | **v2.9.** Who I am in the community: `kind` (MOTHER, KIN, NURSING, CLINICAL, ADMIN), her `handle` (mothers only, made on first use), `canPost`, `canModerate`, `unreadNotices`. Every `/community/*` route below takes a mother or next-of-kin token **or** a staff token, except the two staff-only ones marked ⚑ | family or staff |
 | `GET /community/rooms` **(schema)** | The five rooms with `postCount`; `hostRole` is set for a room hosted by nurses ("Ask a nurse") | family or staff |
 | `GET /community/posts?room&q&sort&cursor` **(schema)** | A page of 20. `sort` is `new`, `top` or `unanswered`; `q` searches title and body; `cursor` is an offset. Hidden posts show only to staff and their author | family or staff |
@@ -188,6 +190,7 @@ Always private, whatever she shares: diagnoses, test results, mood answers, addr
 
 ## Change log
 
+- v2.10: **edit a mother** (`GET /mothers/:id/profile`, `PUT /mothers/:id`) and **phones are saved one way** (`+256XXXXXXXXX`) on registration and edit, so sign-in, duplicate checks and texts compare the same string.
 - v2.9: **community.** Mothers ask and reply under a handle; nurses and doctors answer with a badge the server decides; votes, search, in-app reply notices, reports, hiding and a nurse-hosted room. See `docs/community.md`.
 - v2.8: **clinic texts and reminders.** `POST /mothers/:id/messages`, `GET /mothers/:id/recipients`. The worker sends visit reminders to the mother and consenting next of kin (`docs/sms.md`). Next-of-kin referral texts (referred, cancelled, arrived) now respect her sharing choice.
 - v2.7: **records from another facility, with consent.** `motherSummaryWire` gains `consenters` (masked phone hints) and `access`. New routes `/mothers/:id/access/{request,grant,emergency}`, `GET /mothers/:id/shared`, `GET /records-access`, `GET /family/access`, `POST /family/access/:id/revoke`. New tables `access_challenge` and `record_access` (migration `record_access`). Updates CLAUDE.md rules 9 and 10.

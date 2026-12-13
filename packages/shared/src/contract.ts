@@ -291,6 +291,51 @@ export const registerMotherRequest = z
   .refine((m) => m.dateOfBirth || m.estimatedAge, { message: 'dateOfBirth or estimatedAge is required' })
   .refine((m) => m.edd || m.lmp, { message: 'edd or lmp is required' });
 
+
+/**
+ * v2.10: edit a mother. Her own facility's nurses and doctors change what is on her record; nothing is merged and no
+ * result or visit is touched. `phone` and the other optional fields accept null to clear them. A new phone is saved
+ * as +256XXXXXXXXX. Next of kin are changed in place by id (there are always two). The audit entry lists the names of
+ * the fields that changed, never their values.
+ */
+export const motherProfileWire = z.object({
+  id,
+  name: z.string(),
+  village: z.string(),
+  phone: z.string().nullable(),
+  languageCode: languageWire,
+  bloodGroup: z.string().nullable(),
+  dateOfBirth: z.string().date().nullable(),
+  estimatedAge: z.number().int().nullable(),
+  nationalId: z.string().nullable(),
+  ancCardNo: z.string().nullable(),
+  /** From her active pregnancy; null if she has none. */
+  edd: z.string().date().nullable(),
+  gravida: z.number().int().nullable(),
+  parity: z.number().int().nullable(),
+  /** Whether she agreed to texts to her own phone. */
+  smsMother: z.boolean(),
+  nextOfKin: z.array(z.object({ id, name: z.string(), phone: z.string(), relationship: z.string() })),
+});
+export const updateMotherRequest = z.object({
+  name: z.string().trim().min(1).optional(),
+  village: z.string().trim().min(1).optional(),
+  phone: z.string().trim().min(7).nullable().optional(),
+  languageCode: languageWire.optional(),
+  bloodGroup: z.string().trim().min(1).nullable().optional(),
+  dateOfBirth: z.string().date().optional(),
+  estimatedAge: z.number().int().min(10).max(60).optional(),
+  nationalId: z.string().trim().min(5).nullable().optional(),
+  ancCardNo: z.string().trim().min(1).nullable().optional(),
+  edd: z.string().date().optional(),
+  gravida: z.number().int().min(1).optional(),
+  parity: z.number().int().min(0).optional(),
+  /** Her yes or no to texts to her own phone, recorded as a new consent entry. */
+  smsMother: z.boolean().optional(),
+  nextOfKin: z.array(z.object({ id, name: z.string().trim().min(1), phone: z.string().trim().min(7), relationship: z.string().trim().min(1) })).max(3).optional(),
+}).strict().refine((v) => Object.keys(v).length > 0, { message: 'Nothing to change' })
+  .refine((v) => !(v.dateOfBirth && v.estimatedAge), { message: 'Give a date of birth or an age, not both' });
+
 /**
  * v2.4: find a mother registered at ANY facility by an exact identifier (her Mama Care ID or
  * national ID), for a mother who arrives without a referral. POST so the identifier never sits in
@@ -898,6 +943,8 @@ export const ROUTES = {
   'POST /mothers/:id/messages': { request: sendMessageRequest, response: messageWire },
   'GET /mothers/:id/recipients': { response: z.array(messageRecipientWire) },
   'POST /mothers': { request: registerMotherRequest, response: motherWire },
+  'GET /mothers/:id/profile': { response: motherProfileWire },
+  'PUT /mothers/:id': { request: updateMotherRequest, response: motherWire },
   'GET /home/summary': { response: homeSummaryWire },
   'GET /flags/:id': { response: flagDetailWire },
   'POST /flags/:id/acknowledge': { request: emptyBody, response: flagDetailWire },
@@ -949,6 +996,8 @@ export const ROUTES = {
 } as const;
 
 export type RouteKey = keyof typeof ROUTES;
+export type MotherProfileWire = z.infer<typeof motherProfileWire>;
+export type UpdateMotherRequest = z.infer<typeof updateMotherRequest>;
 export type CommunityAuthorWire = z.infer<typeof communityAuthorWire>;
 export type CommunityRoomWire = z.infer<typeof communityRoomWire>;
 export type CommunityPostWire = z.infer<typeof communityPostWire>;

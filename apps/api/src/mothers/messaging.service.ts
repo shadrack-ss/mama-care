@@ -67,7 +67,7 @@ export class MessagingService {
 
   /** Who can be texted, with whether each agreed to SMS. For the compose box. */
   async recipients(user: AuthUser, motherId: string): Promise<MessageRecipientWire[]> {
-    const m = await this.prisma.mother.findFirst({ where: { id: motherId, duplicateOfId: null }, include: { nextOfKin: { orderBy: { clientTime: 'asc' } } } });
+    const m = await this.prisma.mother.findFirst({ where: { id: motherId, duplicateOfId: null }, include: { nextOfKin: { orderBy: [{ clientTime: 'asc' }, { idemKey: 'asc' }] } } });
     if (!m) throw new NotFoundException('Mother not found');
     requireRole(user, m.facilityId, CARE_ROLES);
     const consents = await this.prisma.consent.findMany({ where: { motherId, purpose: { in: ['SMS_MOTHER', 'SMS_KIN'] } }, orderBy: { grantedAt: 'asc' } });

@@ -1,4 +1,5 @@
 import type {
+  MotherProfileWire, UpdateMotherRequest,
   CommunityMeWire, CommunityNoticesWire, CommunityPostPageWire, CommunityPostWire, CommunityReplyWire, CommunityReportItemWire, CommunityRoomWire, CommunityThreadWire, CommunityCheckResponse, CreatePostRequest, CreateReplyRequest, ModerateRequest, ReportRequest,
   MessageRecipientWire, SendMessageRequest, AccessEmergencyRequest, AccessGrantRequest, AccessListItemWire, AccessRequestRequest, AccessRequestResponse, AccessWire, FamilyAccessResponse, MotherSummaryWire, SharedRecordWire,
   InviteUserResponse, ResetPassphraseResponse, FamilyDemoAccountWire, FamilyHelpResponse, FamilyReportRequest, FamilyReportResponse, FamilySharingWire, FamilyVerifyResponse, FamilyViewWire,
@@ -103,6 +104,10 @@ export interface Api {
   sendMessage(motherId: string, req: SendMessageRequest): Promise<MessageDto>;
   resetDemo(): Promise<void>;
   registerMother(req: RegisterMotherRequest): Promise<MotherDto>;
+  /** What her own facility may edit, for the edit form. */
+  motherProfile(motherId: string): Promise<MotherProfileWire>;
+  /** Correct what is on her record. Her Mama Care ID, visits and results are never touched. */
+  updateMother(motherId: string, req: UpdateMotherRequest): Promise<MotherDto>;
   duplicateCheck(req: { name: string; village: string; dateOfBirth?: string; estimatedAge?: number; phone?: string }): Promise<DuplicateCandidateWire[]>;
   adminDashboard(): Promise<AdminDashboardWire>;
   adminUsers(): Promise<AdminUserWire[]>;

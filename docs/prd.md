@@ -253,7 +253,7 @@ Format: **ID — requirement.** Priority · Status. *Acceptance:* testable crite
 | REG-10 | **Duplicate check** before saving: normalised name, village, date of birth or estimated age, phone. A likely match is shown with a clear "open existing" option; the clinician decides. | P1 | Partial (web screen and contract exist; server implementation to build) |
 | REG-11 | **Merge duplicates** (admin queue): reviewer picks the surviving record; history is merged, the other record is archived, the action is audited. | P2 | To build |
 | REG-12 | Registration works offline and replays through the outbox with an idempotency key. | P0 | Built |
-| REG-13 | Edit demographics after registration (phone change, village, next of kin) with audit. | P1 | To build |
+| REG-13 | Edit demographics after registration (phone change, village, next of kin) with audit. Phones are saved as +256XXXXXXXXX. | P1 | Built (contract v2.10: her own facility only; audit lists field names, never values) |
 | REG-14 | Postnatal and later episodes reuse the same mother record. A new pregnancy creates a new episode. | P1 | Partial |
 
 *Acceptance:* REG-3 — a mother with DOB giving age 16 cannot be saved without a guardian name and phone. REG-5 — a next of kin without SMS consent produces a `SUPPRESSED` message-log row and no SMS. REG-9 — a lookup of a Mama Care ID from another facility returns the summary, writes an audit entry, and never includes sensitive test results.

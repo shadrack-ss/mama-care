@@ -1,4 +1,5 @@
 import type {
+  MotherProfileWire, UpdateMotherRequest,
   CommunityMeWire, CommunityNoticesWire, CommunityPostPageWire, CommunityPostWire, CommunityReplyWire, CommunityReportItemWire, CommunityRoomWire, CommunityThreadWire, CommunityCheckResponse, CreatePostRequest, CreateReplyRequest, ModerateRequest, ReportRequest,
   MessageRecipientWire, SendMessageRequest, AccessEmergencyRequest, AccessGrantRequest, AccessListItemWire, AccessRequestRequest, AccessRequestResponse, AccessWire, FamilyAccessResponse, MotherSummaryWire, SharedRecordWire,
   InviteUserResponse, ResetPassphraseResponse, FamilyDemoAccountWire, FamilyHelpResponse, FamilyReportRequest, FamilyReportResponse, FamilySharingWire, FamilyVerifyResponse, FamilyViewWire,
@@ -53,6 +54,8 @@ export interface WireApi {
   sendMessage(motherId: string, req: SendMessageRequest): Promise<MessageWire>;
   resetDemo(): Promise<{ ok: true }>;
   registerMother(req: RegisterMotherRequest): Promise<MotherWire>;
+  motherProfile(motherId: string): Promise<MotherProfileWire>;
+  updateMother(motherId: string, req: UpdateMotherRequest): Promise<MotherWire>;
   duplicateCheck(req: { name: string; village: string; dateOfBirth?: string; estimatedAge?: number; phone?: string }): Promise<DuplicateCandidateWire[]>;
   adminDashboard(): Promise<AdminDashboardWire>;
   adminUsers(): Promise<AdminUserWire[]>;
@@ -158,6 +161,8 @@ export function adaptApi(w: WireApi): Api {
     sendMessage: (motherId, req) => w.sendMessage(motherId, req),
     resetDemo: async () => { await w.resetDemo(); },
     registerMother: async (req) => motherFromWire(await w.registerMother(req)),
+    motherProfile: (id) => w.motherProfile(id),
+    updateMother: async (id, req) => motherFromWire(await w.updateMother(id, req)),
     duplicateCheck: (req) => w.duplicateCheck(req),
     adminDashboard: () => w.adminDashboard(),
     adminUsers: () => w.adminUsers(),

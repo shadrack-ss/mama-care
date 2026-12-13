@@ -1,17 +1,19 @@
 import { buildSummary } from './summary';
-import { ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { OBSERVATION_UNITS } from '@mama-care/shared';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { OBSERVATION_UNITS, normalizePhone, phoneKey } from '@mama-care/shared';
 import type {
   DuplicateCandidateWire,
   MotherSummaryWire,
   HomeSummaryWire,
   MessageWire,
+  MotherProfileWire,
   MotherWire,
   RecordContactRequest,
   RecordDeliveryRequest,
   RecordObservationRequest,
   RegisterMotherRequest,
   TimelineEntryWire,
+  UpdateMotherRequest,
 } from '@mama-care/shared';
 import { randomBytes } from 'node:crypto';
 import { uuidv7 } from 'uuidv7';
@@ -176,6 +178,114 @@ export class MothersService {
     return ep;
   }
 
+  // ---------- editing a mother ----------
+
+  private async editable(user: AuthUser, motherId: string) {
+    const m = await this.prisma.mother.findFirst({ where: { id: motherId, duplicateOfId: null }, include: { nextOfKin: { orderBy: [{ clientTime: 'asc' }, { idemKey: 'asc' }] } } });
+    if (!m) throw new NotFoundException('Mother not found');
+    requireRole(user, m.facilityId, CARE_ROLES); // her own facility, not a facility that merely has access to her record
+    return m;
+  }
+
+  /** What the edit form starts from: the fields her facility may change, with full phone numbers (they already see them). */
+  async profile(user: AuthUser, motherId: string): Promise<MotherProfileWire> {
+    const m = await this.editable(user, motherId);
+    const [ep, consent] = await Promise.all([
+      this.prisma.pregnancyEpisode.findFirst({ where: { motherId, status: 'ACTIVE' }, orderBy: { serverReceivedAt: 'desc' } }),
+      this.prisma.consent.findMany({ where: { motherId, purpose: 'SMS_MOTHER' }, orderBy: { grantedAt: 'asc' } }),
+    ]);
+    const last = consent[consent.length - 1];
+    return {
+      id: m.id, name: m.name, village: m.village, phone: m.phone, languageCode: m.languageCode as MotherProfileWire['languageCode'], bloodGroup: m.bloodGroup,
+      dateOfBirth: m.dateOfBirth ? m.dateOfBirth.toISOString().slice(0, 10) : null, estimatedAge: m.estimatedAge, nationalId: m.nationalId, ancCardNo: m.ancCardNo,
+      edd: ep ? ep.edd.toISOString().slice(0, 10) : null, gravida: ep?.gravida ?? null, parity: ep?.para ?? null,
+      smsMother: !!last && last.granted && !last.revokedAt && !!m.phone,
+      nextOfKin: m.nextOfKin.map((k) => ({ id: k.id, name: k.name, phone: k.phone, relationship: k.relationship })),
+    };
+  }
+
+  /**
+   * A nurse or doctor at her facility corrects what is on her record. Phones are saved as +256XXXXXXXXX. Her Mama Care ID,
+   * visits and results are never touched, and the audit entry names the fields that changed, not their values.
+   */
+  async update(user: AuthUser, motherId: string, req: UpdateMotherRequest): Promise<MotherWire> {
+    const m = await this.editable(user, motherId);
+    const now = new Date();
+    const changed: string[] = [];
+    const data: Record<string, unknown> = {};
+    const set = (field: string, value: unknown, current: unknown) => { if (value !== undefined && value !== current) { data[field] = value; changed.push(field); } };
+
+    set('name', req.name, m.name);
+    set('village', req.village, m.village);
+    set('languageCode', req.languageCode, m.languageCode);
+    set('bloodGroup', req.bloodGroup, m.bloodGroup);
+    set('nationalId', req.nationalId, m.nationalId);
+    set('ancCardNo', req.ancCardNo, m.ancCardNo);
+    let phone: string | null | undefined;
+    if (req.phone !== undefined) {
+      phone = req.phone === null ? null : normalizePhone(req.phone);
+      if (phone && phone.replace(/\D/g, '').length < 9) throw new UnprocessableEntityException('Check the phone number');
+      if (phone) {
+        const clash = await this.prisma.$queryRaw<{ id: string }[]>`SELECT id FROM mother WHERE id <> ${motherId}::uuid AND duplicate_of_id IS NULL AND phone IS NOT NULL AND right(regexp_replace(phone, '[^0-9]', '', 'g'), 9) = ${phoneKey(phone)} LIMIT 1`;
+        if (clash.length) throw new ConflictException('Another mother already has this phone number. Check it is the right number.');
+      }
+      set('phone', phone, m.phone);
+    }
+    if (req.dateOfBirth) { data['dateOfBirth'] = new Date(req.dateOfBirth); data['estimatedAge'] = null; changed.push('dateOfBirth'); }
+    else if (req.estimatedAge !== undefined) { data['estimatedAge'] = req.estimatedAge; data['dateOfBirth'] = null; changed.push('estimatedAge'); }
+
+    // She may not become a minor without a guardian on her record (REG-13).
+    const newAge = ageYears({ dateOfBirth: (data['dateOfBirth'] as Date | null | undefined) === undefined ? m.dateOfBirth : (data['dateOfBirth'] as Date | null), estimatedAge: (data['estimatedAge'] as number | null | undefined) === undefined ? m.estimatedAge : (data['estimatedAge'] as number | null) }, now);
+    if (newAge < 18 && !m.nextOfKin.some((k) => k.relationship.startsWith('Guardian'))) {
+      throw new UnprocessableEntityException('A guardian is required when the mother is under 18 (REG-13)');
+    }
+
+    const kinEdits = new Map((req.nextOfKin ?? []).map((k) => [k.id, k]));
+    for (const id of kinEdits.keys()) if (!m.nextOfKin.some((k) => k.id === id)) throw new UnprocessableEntityException('That next of kin is not on her record');
+
+    await this.prisma.$transaction(async (tx) => {
+      if (Object.keys(data).length) await tx.mother.update({ where: { id: motherId }, data });
+      for (const k of m.nextOfKin) {
+        const e = kinEdits.get(k.id);
+        if (!e) continue;
+        const next = { name: e.name, phone: normalizePhone(e.phone), relationship: e.relationship };
+        if (next.name === k.name && next.phone === k.phone && next.relationship === k.relationship) continue;
+        await tx.nextOfKin.update({ where: { id: k.id }, data: next });
+        changed.push(`nextOfKin:${k.relationship.startsWith('Guardian') ? 'guardian' : k.id.slice(-4)}`);
+      }
+      // Pregnancy fields live on her active episode.
+      if (req.edd !== undefined || req.gravida !== undefined || req.parity !== undefined) {
+        const ep = await this.activeEpisode(tx, motherId);
+        const ed: Record<string, unknown> = {};
+        if (req.edd && req.edd !== ep.edd.toISOString().slice(0, 10)) { ed['edd'] = new Date(req.edd); changed.push('edd'); }
+        if (req.gravida !== undefined && req.gravida !== ep.gravida) { ed['gravida'] = req.gravida; changed.push('gravida'); }
+        if (req.parity !== undefined && req.parity !== ep.para) { ed['para'] = req.parity; changed.push('parity'); }
+        if (Object.keys(ed).length) await tx.pregnancyEpisode.update({ where: { id: ep.id }, data: ed });
+      }
+      // Her yes or no to texts is a new consent entry, never an edit of an old one (REG-10).
+      if (req.smsMother !== undefined) {
+        await tx.consent.create({
+          data: {
+            id: uuidv7(), motherId, facilityId: m.facilityId, purpose: 'SMS_MOTHER', granted: req.smsMother && !!(phone === undefined ? m.phone : phone),
+            grantedAt: now, grantedBy: user.id, consentingParty: 'MOTHER', clientTime: now, idemKey: `edit:${uuidv7()}`,
+          },
+        });
+        changed.push('smsMother');
+      }
+      if (changed.length) {
+        // Age, due date and the number of pregnancies change what her risk flags say.
+        if (['dateOfBirth', 'estimatedAge', 'edd', 'gravida', 'parity'].some((f) => changed.includes(f))) {
+          const ep = await tx.pregnancyEpisode.findFirst({ where: { motherId, status: 'ACTIVE' }, orderBy: { serverReceivedAt: 'desc' }, select: { id: true } });
+          if (ep) await this.risk.reevaluate(tx, ep.id, now);
+        }
+        // A code sent to her old number must not sign anyone in.
+        if (changed.includes('phone') && m.phone) await tx.familyCode.deleteMany({ where: { phoneKey: phoneKey(m.phone) } });
+        await this.audit.append(tx, { actorId: user.id, facilityId: m.facilityId, action: 'mother.update', entity: 'mother', entityId: motherId, detail: { fields: changed } });
+      }
+    });
+    return this.view(motherId);
+  }
+
   // ---------- registration ----------
 
   async register(user: AuthUser, req: RegisterMotherRequest): Promise<MotherWire> {
@@ -206,7 +316,7 @@ export class MothersService {
         data: {
           id: req.id, idemKey: req.idemKey, facilityId: req.facilityId, code, name: req.name.trim(),
           dateOfBirth: dob, estimatedAge: req.estimatedAge ?? null, village: req.village.trim(),
-          phone: req.phone ?? null, languageCode: req.languageCode, bloodGroup: req.bloodGroup ?? null,
+          phone: req.phone ? normalizePhone(req.phone) : null, languageCode: req.languageCode, bloodGroup: req.bloodGroup ?? null,
           careId: await uniqueCareId(tx), nationalId: req.nationalId?.trim() ?? null, ancCardNo: req.ancCardNo?.trim() ?? null,
           clientTime,
         },
@@ -219,7 +329,7 @@ export class MothersService {
         await tx.nextOfKin.create({
           data: {
             id, motherId: req.id, facilityId: req.facilityId, relationship: k.relationship, name: k.name.trim(),
-            phone: k.phone, languageCode: req.languageCode, clientTime, idemKey: `${req.idemKey}:kin:${i}`,
+            phone: normalizePhone(k.phone), languageCode: req.languageCode, clientTime, idemKey: `${req.idemKey}:kin:${i}`,
           },
         });
       }

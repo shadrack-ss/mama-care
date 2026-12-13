@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { uuidv7 } from "uuidv7";
-import type { HomeSummaryWire, ResultWire } from "@mama-care/shared";
+import { formatPhone, type HomeSummaryWire, type ResultWire } from "@mama-care/shared";
 import { api, facilities, type MotherDto, type ReferralDto } from "../api";
 import type { Membership, Session } from "../api/types";
 import { isOpen, stateLabel, urgencyLabel, useNow } from "../lib/labels";
@@ -12,6 +12,7 @@ import { DeskDashboard, IncomingAlarm, IncomingReferral } from "./HospitalDesk";
 import { DeliveryForm, FlagReview, ReferralsList, SyncCentre } from "./NurseScreens";
 import { ReferForm } from "./ReferForm";
 import { Community } from "../community/Community";
+import { EditMother } from "./EditMother";
 import { MessageComposer } from "./MessageComposer";
 import { OtherFacility, SharedRecordView } from "./OtherFacility";
 import { ReferralStatus } from "./ReferralStatus";
@@ -526,11 +527,13 @@ function MotherProfile({ mother: m, tab, referrals, onTab, onBack, onVisit, onRe
   const timelineQ = useQuery({ queryKey: ["timeline", m.id], queryFn: () => api.timeline(m.id), enabled: tab === "visits" || tab === "overview" });
   const msgQ = useQuery({ queryKey: ["messages", m.id], queryFn: () => api.listMessages(m.id), enabled: tab === "messages" });
   const active = referrals.find((r) => isOpen(r) || r.notYetSent);
+  const [editing, setEditing] = useState(false);
 
   return (
     <>
       <button type="button" className="rd-back" onClick={onBack}><Icon name="back" size={16} />Mothers</button>
 
+      {editing && <EditMother motherId={m.id} onClose={() => setEditing(false)} />}
       <section className="rd-card">
         <div className="rd-profile">
           <span className="rd-avatar">{initials(m.name)}</span>
@@ -539,10 +542,11 @@ function MotherProfile({ mother: m, tab, referrals, onTab, onBack, onVisit, onRe
               <h2 style={{ fontSize: 20 }}>{m.name}</h2>{riskChip(m.risk)}{dueChip(m)}
             </div>
             <div className="rd-profile__meta">
-              <span className="rd-mono">{motherId(m)}</span><span>{m.age} years</span><span>G{m.gravida}</span><span>{m.village}</span><span>{m.phone}</span>
+              <span className="rd-mono">{motherId(m)}</span><span>{m.age} years</span><span>G{m.gravida}</span><span>{m.village}</span><span>{m.phone ? formatPhone(m.phone) : "No phone"}</span>
             </div>
           </div>
           <div className="rd-profile__actions">
+            <button type="button" className="rd-btn rd-btn--outline" onClick={() => setEditing(true)}><Icon name="edit" />Edit</button>
             {!m.delivered && <button type="button" className="rd-btn rd-btn--outline" onClick={onDelivery}>Record delivery</button>}
             <button type="button" className="rd-btn rd-btn--outline" onClick={onRefer}><Icon name="arrows" />Refer</button>
             <button type="button" className="rd-btn rd-btn--primary" onClick={onVisit}><Icon name="plus" />Record visit</button>

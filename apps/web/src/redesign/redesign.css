@@ -1385,3 +1385,17 @@ button.rd-stat:hover { box-shadow: var(--rd-shadow-lg); transform: translateY(-1
   .rd-demo-card small { display: none; }
   .rd-demo-card { min-height: 0; }
 }
+
+/* Edit a mother */
+.rd-edit__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 16px; }
+.rd-edit label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; color: var(--rd-muted); min-width: 0; }
+.rd-edit input:not([type=checkbox]), .rd-edit select { font: inherit; padding: 9px 11px; border: 1px solid var(--rd-border); border-radius: 9px; background: #fff; color: var(--rd-text); min-width: 0; width: 100%; }
+.rd-edit small { font-weight: 400; color: var(--rd-muted); }
+.rd-edit__wide { grid-column: 1 / -1; } .rd-edit .rd-check { display: flex; gap: 8px; align-items: center; font-weight: 500; color: var(--rd-text); }
+.rd-edit__h { margin: 4px 0 8px; font-size: 14px; }
+.rd-edit__kin { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.rd-edit__kin fieldset { border: 1px solid var(--rd-border); border-radius: 12px; padding: 10px 12px 12px; display: grid; gap: 8px; min-width: 0; margin: 0; }
+.rd-edit__kin legend { font-size: 13px; font-weight: 700; padding: 0 6px; }
+.rd-edit__act { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.rd-edit__problems { list-style: none; margin: 12px 0 0; padding: 8px 12px; display: grid; gap: 4px; }
+.rd-edit__problems li { display: flex; gap: 6px; align-items: center; }
