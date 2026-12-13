@@ -131,14 +131,14 @@ export function DeliveryForm({ mother: m, defaultPlace, offline, onBack, onSave 
 // ============================== Referrals list ==============================
 
 /** All referrals for the nurse: the ones she sent (default) and any her facility receives. */
-export function ReferralsList({ referrals, facilityId, onOpen, onArrive, onClose }: {
-  referrals: ReferralDto[]; facilityId: string; onOpen: (id: string) => void;
+export function ReferralsList({ referrals, facilityId, preferIncoming, onOpen, onArrive, onClose }: {
+  referrals: ReferralDto[]; facilityId: string; preferIncoming?: boolean; onOpen: (id: string) => void;
   onArrive: (id: string) => Promise<void>; onClose: (id: string, result: string) => Promise<void>;
 }) {
   const now = useNow(500);
   const sent = referrals.filter((r) => r.fromFacilityId === facilityId);
   const incoming = referrals.filter((r) => r.toFacilityId === facilityId && !r.notYetSent);
-  const [tab, setTab] = useState<"sent" | "in">(sent.length || !incoming.length ? "sent" : "in");
+  const [tab, setTab] = useState<"sent" | "in">(preferIncoming ? "in" : sent.length || !incoming.length ? "sent" : "in");
   const rows = (tab === "sent" ? sent : incoming).sort((a, b) => Number(isOpen(b) || !!b.notYetSent) - Number(isOpen(a) || !!a.notYetSent) || b.dispatchedAt - a.dispatchedAt);
   const waiting = sent.filter((r) => isOpen(r)).length;
   const unsent = sent.filter((r) => r.notYetSent).length;

@@ -7,6 +7,7 @@ import type { Membership, Session } from "../api/types";
 import { isOpen, stateLabel, urgencyLabel, useNow } from "../lib/labels";
 import type { useSync } from "../state/sync";
 import { Icon, type IconName } from "./Icon";
+import { DeskDashboard, IncomingReferral } from "./HospitalDesk";
 import { DeliveryForm, FlagReview, ReferralsList, SyncCentre } from "./NurseScreens";
 import { ReferForm } from "./ReferForm";
 import { ReferralStatus } from "./ReferralStatus";
@@ -25,6 +26,7 @@ type Page =
   | { name: "register" }
   | { name: "referrals" }
   | { name: "tracker"; referralId: string }
+  | { name: "incoming"; referralId: string }
   | { name: "sync" };
 type StatusFilter = "all" | "due" | "overdue" | "flagged" | "high";
 type Tab = "overview" | "visits" | "referrals" | "messages";
@@ -98,12 +100,18 @@ export function NurseWorkspace({ session, membership, mothers, referrals, pendin
   const outgoing = referrals.filter((r) => r.fromFacilityId === facilityId);
   const activeRefs = outgoing.filter((r) => isOpen(r) || r.notYetSent);
   const mother = "id" in page ? mothers.find((m) => m.id === page.id) : undefined;
+  // A receiving clinician (hospital) works the same app, opening on the receiving desk.
+  const desk = membership.role === "CLINICAL";
+  const waitingHere = referrals.filter((r) => r.toFacilityId === facilityId && isOpen(r)).length;
+  const openReferral = (r: ReferralDto) => go(r.toFacilityId === facilityId ? { name: "incoming", referralId: r.id } : { name: "tracker", referralId: r.id });
 
   const go = (p: Page) => { setPage(p); window.scrollTo({ top: 0 }); };
   const openMother = (id: string, tab?: Tab) => go({ name: "mother", id, tab });
 
   const nav: { label: string; icon: IconName; page: Page; active: boolean; count?: number }[] = [
-    { label: "Dashboard", icon: "grid", page: { name: "dashboard" }, active: page.name === "dashboard" },
+    desk
+      ? { label: "Receiving desk", icon: "hospital", page: { name: "dashboard" }, active: page.name === "dashboard" || page.name === "incoming", count: waitingHere || undefined }
+      : { label: "Dashboard", icon: "grid", page: { name: "dashboard" }, active: page.name === "dashboard" },
     { label: "Mothers", icon: "users", page: { name: "mothers" }, active: ["mothers", "mother", "visit", "refer", "delivery", "flag"].includes(page.name) },
     { label: "Register mother", icon: "plus", page: { name: "register" }, active: page.name === "register" },
     { label: "Referrals", icon: "arrows", page: { name: "referrals" }, active: page.name === "referrals" || page.name === "tracker", count: activeRefs.length || undefined },
@@ -111,11 +119,11 @@ export function NurseWorkspace({ session, membership, mothers, referrals, pendin
   ];
 
   const title = ({
-    dashboard: "Dashboard", mothers: "Mothers", mother: mother?.name ?? "Mother", visit: "Record ANC visit", refer: "Refer to hospital",
+    dashboard: desk ? "Receiving desk" : "Dashboard", incoming: "Incoming referral", mothers: "Mothers", mother: mother?.name ?? "Mother", visit: "Record ANC visit", refer: "Refer to hospital",
     delivery: "Delivery record", flag: "Flag", register: "Register a mother", referrals: "Referrals", tracker: "Referral status", sync: "Sync centre",
   } as const)[page.name];
   const hour = new Date().getHours();
-  const greeting = `${hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening"}, ${session.user.name.split(" ")[0]}`;
+  const greeting = `${hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening"}, ${session.user.name.replace(/^(Dr|Sr)\.\s*/, desk ? "Dr. " : "").split(" ").slice(0, desk ? 2 : 1).join(" ")}`;
 
   return (
     <div className="rd rd-shell">
@@ -132,10 +140,10 @@ export function NurseWorkspace({ session, membership, mothers, referrals, pendin
           ))}
         </nav>
         <div className="rd-side__foot">
-          <div className="rd-facility"><strong>{membership.facilityName}</strong>Antenatal and referral desk</div>
+          <div className="rd-facility"><strong>{membership.facilityName}</strong>{desk ? "Maternity · receiving desk" : "Antenatal and referral desk"}</div>
           <div className="rd-user">
             <span className="rd-avatar">{initials(session.user.name)}</span>
-            <div><strong>{session.user.name}</strong><small>Nurse</small></div>
+            <div><strong>{session.user.name}</strong><small>{desk ? "Receiving clinician" : "Nurse"}</small></div>
             <button type="button" className="rd-btn rd-btn--ghost rd-btn--sm" onClick={onSignOut} title="Sign out" aria-label="Sign out"><Icon name="logout" /></button>
           </div>
         </div>
@@ -157,7 +165,18 @@ export function NurseWorkspace({ session, membership, mothers, referrals, pendin
         </header>
 
         <main className="rd-content">
-          {page.name === "dashboard" && (
+          {page.name === "dashboard" && desk && (
+            <DeskDashboard referrals={referrals} facilityId={facilityId} facility={membership.facilityName}
+              onOpen={(id) => go({ name: "incoming", referralId: id })} onArrive={async (id) => { await sync.arrive(id); await qc.invalidateQueries(); }}
+              onAll={() => go({ name: "referrals" })} />
+          )}
+          {page.name === "incoming" && (
+            <IncomingReferral key={page.referralId} id={page.referralId} offline={offline} onBack={() => go({ name: "dashboard" })}
+              onAcknowledge={async () => { await sync.acknowledge(page.referralId); await qc.invalidateQueries(); }}
+              onArrive={async () => { await sync.arrive(page.referralId); await qc.invalidateQueries(); }}
+              onClose={async (outcome, result) => { await sync.close(page.referralId, { outcome, result }); await qc.invalidateQueries(); }} />
+          )}
+          {page.name === "dashboard" && !desk && (
             <Dashboard mothers={mothers} summary={summary} activeRefs={activeRefs} onOpenMother={openMother} onRecordVisit={(id) => go({ name: "visit", id })}
               onMothers={(status) => go({ name: "mothers", status })} onRegister={() => go({ name: "register" })}
               onReferrals={() => go({ name: "referrals" })} onTrack={(id) => go({ name: "tracker", referralId: id })} onSync={() => go({ name: "sync" })} />
@@ -202,7 +221,7 @@ export function NurseWorkspace({ session, membership, mothers, referrals, pendin
               onOpen={(id) => openMother(id)} onRecordVisit={(id) => go({ name: "visit", id })} />
           )}
           {page.name === "referrals" && (
-            <ReferralsList referrals={referrals} facilityId={facilityId} onOpen={(id) => go({ name: "tracker", referralId: id })}
+            <ReferralsList referrals={referrals} facilityId={facilityId} preferIncoming={desk} onOpen={(id) => { const r = referrals.find((x) => x.id === id); if (r) openReferral(r); }}
               onArrive={async (id) => { await sync.arrive(id); }} onClose={async (id, result) => { await sync.close(id, { outcome: "CLOSED", result }); }} />
           )}
           {page.name === "tracker" && (() => {
