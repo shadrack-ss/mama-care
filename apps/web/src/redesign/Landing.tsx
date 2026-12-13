@@ -29,7 +29,7 @@ export function Landing({ onStaff, onFamily }: { onStaff: () => void; onFamily: 
       <main className="rd-hero">
         <div className="rd-l-wrap">
           <div>
-            <h1>Every mother's care, connected from the clinic to the hospital.</h1>
+            <h1>Every Mother Deserves Continuous Care</h1>
             <p className="rd-lead">
               MamaCare helps health centres and hospitals care for mothers together. Nurses record every antenatal visit,
               mothers and their families stay informed, and when a mother needs a hospital the right people are alerted
