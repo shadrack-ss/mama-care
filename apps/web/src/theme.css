@@ -349,3 +349,10 @@ details.more { margin-top: 8px; } details.more > summary { cursor: pointer; min-
 .appbar-right { display: inline-flex; align-items: center; gap: 8px; }
 .appbar-out { border: 1px solid #b0245a55; background: #fff8; color: var(--maroon); font-weight: 700; font-size: 11px; border-radius: 99px; padding: 3px 10px; min-height: 0; cursor: pointer; }
 @media (min-width: 960px) { .appbar-out { display: none; } }
+
+/* Admin: one-time temporary passphrase panel */
+.handover-panel { border: 2px solid #1f5fad; background: #f5f9ff; margin-bottom: 14px; }
+.handover-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 10px 0 14px; }
+.handover-grid dt { font-size: 12px; font-weight: 700; color: #4f5c75; text-transform: uppercase; letter-spacing: .04em; }
+.handover-grid dd { margin: 2px 0 0; font-size: 20px; font-weight: 800; }
+.handover-pass { font-family: "JetBrains Mono", Consolas, monospace; letter-spacing: .06em; user-select: all; }

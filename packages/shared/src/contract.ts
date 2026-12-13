@@ -536,7 +536,24 @@ export const loginRequest = z.object({
   deviceId: z.string().optional(),
 });
 /** The access token authenticates every later call; roles are checked from it on the server. */
-export const loginResponse = z.object({ accessToken: z.string().min(1), session: sessionWire });
+/**
+ * `mustChangePassphrase` is true for an invited user (or one an administrator reset) who signed in with a
+ * temporary passphrase. Until they set their own, the server refuses every route except `GET /me`,
+ * `POST /auth/passphrase` and `POST /auth/logout`.
+ */
+export const loginResponse = z.object({ accessToken: z.string().min(1), session: sessionWire, mustChangePassphrase: z.boolean().optional() });
+
+export const PASSPHRASE_MIN_LENGTH = 8;
+/** First sign-in with a temporary passphrase, or a voluntary change. The new one must differ from the current. */
+export const changePassphraseRequest = z
+  .object({ currentPassphrase: z.string().min(1), newPassphrase: z.string().min(PASSPHRASE_MIN_LENGTH).max(128) })
+  .strict()
+  .refine((r) => r.newPassphrase !== r.currentPassphrase, { message: 'Choose a passphrase different from the temporary one', path: ['newPassphrase'] });
+
+/** Shown to the administrator ONCE, to hand over in person or by phone. It is stored only as a hash and never logged. */
+export const temporaryPassphrase = z.string().min(PASSPHRASE_MIN_LENGTH);
+export const inviteUserResponse = adminUserWire.extend({ temporaryPassphrase });
+export const resetPassphraseResponse = z.object({ ok: z.literal(true), temporaryPassphrase });
 
 /** The server takes the acting user from the session. Clients never say who they are. */
 export const acknowledgeRequest = emptyBody;
@@ -591,6 +608,7 @@ export const errorResponse = z.object({
 export const ROUTES = {
   'POST /auth/login': { request: loginRequest, response: loginResponse },
   'POST /auth/logout': { response: okResponse },
+  'POST /auth/passphrase': { request: changePassphraseRequest, response: okResponse },
   'GET /me': { response: sessionWire },
   'GET /mothers': { response: z.array(motherWire) },
   'GET /referrals': { response: z.array(referralWire) },
@@ -612,7 +630,8 @@ export const ROUTES = {
   'POST /mothers/duplicate-check': { request: duplicateCheckRequest, response: z.array(duplicateCandidateWire) },
   'GET /admin/dashboard': { response: adminDashboardWire },
   'GET /admin/users': { response: z.array(adminUserWire) },
-  'POST /admin/users': { request: inviteUserRequest, response: adminUserWire },
+  'POST /admin/users': { request: inviteUserRequest, response: inviteUserResponse },
+  'POST /admin/users/:id/reset': { request: emptyBody, response: resetPassphraseResponse },
   'GET /admin/chains/:facilityId/:type': { response: chainWire },
   'PUT /admin/chains/:facilityId/:type': { request: chainWire, response: chainWire },
   'POST /family/request-code': { request: familyRequestCodeRequest, response: familyRequestCodeResponse },
@@ -650,6 +669,9 @@ export type RegisterMotherRequest = z.infer<typeof registerMotherRequest>;
 export type DuplicateCandidateWire = z.infer<typeof duplicateCandidateWire>;
 export type AdminDashboardWire = z.infer<typeof adminDashboardWire>;
 export type AdminUserWire = z.infer<typeof adminUserWire>;
+export type InviteUserResponse = z.infer<typeof inviteUserResponse>;
+export type ResetPassphraseResponse = z.infer<typeof resetPassphraseResponse>;
+export type ChangePassphraseRequest = z.infer<typeof changePassphraseRequest>;
 export type ChainWire = z.infer<typeof chainWire>;
 export type AuditEntryWire = z.infer<typeof auditEntryWire>;
 export type HomeSummaryWire = z.infer<typeof homeSummaryWire>;

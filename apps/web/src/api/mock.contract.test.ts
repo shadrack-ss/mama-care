@@ -1,6 +1,7 @@
 import { assertContract } from "@mama-care/shared";
 import { beforeEach, describe, expect, it } from "vitest";
 import { uid } from "./ids";
+import { facilities } from "./seed";
 import { mockWireApi as api, setClock, setNetwork } from "./mock";
 
 /**
@@ -352,5 +353,43 @@ describe("family access (mother and next of kin) matches the wire contract", () 
     expect(help.told).toContain("Kamwokya HC III");
     await api.login({ identifier: "ADM-001", passphrase: "mamacare-demo" });
     expect((await api.adminAudit()).some((a) => a.action === "Self-reported check-in" && a.user === "Mother (self-report)")).toBe(true);
+  });
+});
+
+
+describe("invite, temporary passphrase and first sign-in (AUTH-11, AUTH-12)", () => {
+  const login = (identifier: string, passphrase: string) => api.login({ identifier, passphrase });
+  it("invites with a one-time passphrase, forces a new one on first sign-in, then lets them in", async () => {
+    await login("ADM-001", "mamacare-demo");
+    const kam = facilities[0]!;
+    const invite = { name: "Grace Tester", phone: "+256775550999", facilityId: kam.id, role: "NURSING" as const };
+    assertContract("POST /admin/users", "request", invite);
+    const inv = await api.inviteUser(invite);
+    assertContract("POST /admin/users", "response", inv);
+    expect(inv.status).toBe("INVITED");
+    expect(inv.temporaryPassphrase).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+
+    const first = await login(inv.staffId, inv.temporaryPassphrase);
+    assertContract("POST /auth/login", "response", first);
+    expect(first.mustChangePassphrase).toBe(true);
+    await expect(api.changePassphrase({ currentPassphrase: inv.temporaryPassphrase, newPassphrase: inv.temporaryPassphrase })).rejects.toThrow();
+    await expect(api.changePassphrase({ currentPassphrase: "WRONG-WRONG-WRNG", newPassphrase: "my-own-passphrase-7" })).rejects.toThrow();
+    const set = { currentPassphrase: inv.temporaryPassphrase, newPassphrase: "my-own-passphrase-7" };
+    assertContract("POST /auth/passphrase", "request", set);
+    assertContract("POST /auth/passphrase", "response", await api.changePassphrase(set));
+
+    await expect(login(inv.staffId, inv.temporaryPassphrase)).rejects.toThrow();
+    expect((await login(inv.staffId, "my-own-passphrase-7")).mustChangePassphrase).toBeUndefined();
+
+    await login("ADM-001", "mamacare-demo");
+    expect((await api.adminUsers()).find((u) => u.id === inv.id)?.status).toBe("ACTIVE");
+    const reset = await api.resetPassphrase(inv.id);
+    assertContract("POST /admin/users/:id/reset", "response", reset);
+    await expect(login(inv.staffId, "my-own-passphrase-7")).rejects.toThrow();
+    expect((await login(inv.staffId, reset.temporaryPassphrase)).mustChangePassphrase).toBe(true);
+  });
+
+  it("an invite response without the temporary passphrase breaks the contract", () => {
+    expect(() => assertContract("POST /admin/users", "response", { id: "x", name: "n", staffId: "KAM-009", facilityId: "f", facilityName: "F", roleLabel: "r", status: "INVITED", lastActiveAt: null })).toThrow();
   });
 });

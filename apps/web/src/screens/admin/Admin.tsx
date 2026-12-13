@@ -119,13 +119,39 @@ function UsersPage() {
   const [search, setSearch] = useState(""); const [fac, setFac] = useState(""); const [status, setStatus] = useState("");
   const [inviting, setInviting] = useState(false);
   const [form, setForm] = useState({ name: "", phone: "", facilityId: facilities[0]!.id, role: "NURSING" as "NURSING" | "CLINICAL" | "ADMIN" });
-  const invite = useMutation({ mutationFn: () => api.inviteUser(form), onSuccess: () => { setInviting(false); setForm({ ...form, name: "", phone: "" }); void qc.invalidateQueries({ queryKey: ["admin"] }); } });
+  // The temporary passphrase is shown once, here, to hand over in person or by phone. It is never stored in readable form.
+  const [handover, setHandover] = useState<{ name: string; staffId: string; temporaryPassphrase: string; reset: boolean } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const invite = useMutation({
+    mutationFn: () => api.inviteUser(form),
+    onSuccess: (u) => { setInviting(false); setForm({ ...form, name: "", phone: "" }); setCopied(false); setHandover({ name: u.name, staffId: u.staffId, temporaryPassphrase: u.temporaryPassphrase, reset: false }); void qc.invalidateQueries({ queryKey: ["admin"] }); },
+  });
+  const reset = useMutation({
+    mutationFn: (u: { id: string; name: string; staffId: string }) => api.resetPassphrase(u.id).then((r) => ({ u, r })),
+    onSuccess: ({ u, r }) => { setCopied(false); setHandover({ name: u.name, staffId: u.staffId, temporaryPassphrase: r.temporaryPassphrase, reset: true }); void qc.invalidateQueries({ queryKey: ["admin"] }); },
+  });
   const rows = (q.data ?? []).filter((u) => (!fac || u.facilityId === fac) && (!status || u.status === status)
     && `${u.name} ${u.staffId}`.toLowerCase().includes(search.toLowerCase()));
   return (
     <section>
       <header className="admin-head"><div><h1>Users and roles</h1><p className="muted">Roles are assigned here. Users never pick their own role or facility.</p></div>
         <div className="admin-actions"><button className="btn" onClick={() => setInviting(!inviting)}>Invite user</button></div></header>
+      {handover && (
+        <div className="panel handover-panel" role="status">
+          <h2>{handover.reset ? "New temporary passphrase" : "Invite saved"} for {handover.name}</h2>
+          <p className="muted">Give {handover.name.split(" ")[0]} these two things. They sign in with them and then choose their own passphrase. <strong>This is shown only once</strong>, so copy it now.</p>
+          <dl className="handover-grid">
+            <div><dt>Staff ID</dt><dd>{handover.staffId}</dd></div>
+            <div><dt>Temporary passphrase</dt><dd className="handover-pass">{handover.temporaryPassphrase}</dd></div>
+          </dl>
+          <div className="admin-actions">
+            <button className="btn" type="button" onClick={() => { void navigator.clipboard?.writeText(`Staff ID: ${handover.staffId}\nTemporary passphrase: ${handover.temporaryPassphrase}`); setCopied(true); }}>{copied ? "Copied" : "Copy both"}</button>
+            <button className="btn btn--outline" type="button" onClick={() => setHandover(null)}>I have passed it on</button>
+          </div>
+        </div>
+      )}
+      {invite.isError && <p role="alert" className="error">{(invite.error as Error).message}</p>}
+      {reset.isError && <p role="alert" className="error">{(reset.error as Error).message}</p>}
       {inviting && (
         <form className="panel invite" onSubmit={(e) => { e.preventDefault(); invite.mutate(); }}>
           <label>Name<input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></label>
@@ -141,10 +167,11 @@ function UsersPage() {
         <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status filter"><option value="">Any status</option><option value="ACTIVE">Active</option><option value="INVITED">Invited</option></select>
       </div>
       <table className="grid">
-        <thead><tr><th>Name</th><th>Staff ID</th><th>Facility</th><th>Role</th><th>Status</th><th>Last active</th></tr></thead>
+        <thead><tr><th>Name</th><th>Staff ID</th><th>Facility</th><th>Role</th><th>Status</th><th>Last active</th><th></th></tr></thead>
         <tbody>{rows.map((u) => (
           <tr key={u.id}><td><strong>{u.name}</strong></td><td>{u.staffId}</td><td>{u.facilityName}</td><td>{u.roleLabel}</td>
-            <td><span className={`chip ${u.status === "ACTIVE" ? "chip--green" : "chip--amber"}`}>{u.status === "ACTIVE" ? "Active" : "Invited"}</span></td><td>{ago(u.lastActiveAt)}</td></tr>
+            <td><span className={`chip ${u.status === "ACTIVE" ? "chip--green" : "chip--amber"}`}>{u.status === "ACTIVE" ? "Active" : "Invited"}</span></td><td>{ago(u.lastActiveAt)}</td>
+            <td><button className="btn btn--outline" type="button" disabled={reset.isPending} onClick={() => { if (window.confirm(`Give ${u.name} a new temporary passphrase? Their current passphrase stops working.`)) reset.mutate({ id: u.id, name: u.name, staffId: u.staffId }); }}>Reset passphrase</button></td></tr>
         ))}</tbody>
       </table>
     </section>

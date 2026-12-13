@@ -1,4 +1,4 @@
-# API contract (v2.4)
+# API contract (v2.5)
 
 **The source of truth is `packages/shared/src/contract.ts`** (zod schemas and the `ROUTES` registry). This file explains it. If they disagree, the schema wins and this file is fixed in the same PR. v2 reshapes the contract around a real server after the backend owner's review: it is database-shaped, not screen-shaped.
 
@@ -115,7 +115,9 @@ SMS and the family SMS code use the same provider interface (mock adapter for th
 | Route | Notes | Priority |
 |---|---|---|
 | `GET /admin/dashboard` **(schema)** | Counts, `escalatingNow`, `facilityActivity`, `needsAttention`. **`unsentOfflineItems` is always `{ items: 0, devices: 0 }`**: the server cannot know about phone outboxes. No `range` or district parameter: the district is derived from the facility list (decision O6) | demo |
-| `GET /admin/users` **(schema)**, `POST /admin/users` **(schema)** | List and invite. Users never pick their own role or facility | demo |
+| `GET /admin/users` **(schema)**, `POST /admin/users` **(schema)** | List and invite. Users never pick their own role or facility. **v2.5:** the invite response also carries `temporaryPassphrase` (`XXXX-XXXX-XXXX`), shown to the administrator **once** to hand over; it is stored only as an argon2 hash and never logged or put in the audit. The user starts as `INVITED` | demo |
+| `POST /admin/users/:id/reset` **(schema)** | **v2.5.** Forgotten passphrase. Empty body. Response `{ ok: true, temporaryPassphrase }`; the user goes back to `INVITED` and the old passphrase stops working. ADMIN at a facility the user belongs to; never on yourself (403). Audited (`admin.reset_passphrase`) | demo |
+| `POST /auth/passphrase` **(schema)** | **v2.5.** `{ currentPassphrase, newPassphrase }` (new at least 8 characters and different from the current). Wrong current passphrase is 401 and shares the sign-in lockout. On success the user becomes `ACTIVE`. This is the only call, besides `GET /me` and `POST /auth/logout`, that an `INVITED` user may make: **every other route returns 403 "Set your own passphrase first"** until they have. Audited (`auth.passphrase_changed`) | demo |
 | `GET /admin/chains/:facilityId/:type` **(schema)**, `PUT /admin/chains/:facilityId/:type` **(schema)** | `chainWire`: levels `{ level, label, place, userIds, channels, offsetSeconds }`, `repeatEverySeconds`, flags. **`userIds` says whom the worker notifies**; a level without recipients alerts nobody. `type` is `URGENT / ROUTINE / MENTAL_HEALTH`; only `URGENT` is required for the demo | demo |
 | `GET /admin/audit` **(schema)** | Append-only, hash-chained entries | demo |
 | `POST /admin/demo/reset` **(schema)** | `{ ok: true }`. Demo environments only; `403` elsewhere | demo |
@@ -163,6 +165,7 @@ Always private, whatever she shares: diagnoses, test results, mood answers, addr
 
 ## Change log
 
+- v2.5: **invite to first sign-in.** `POST /admin/users` returns a one-time `temporaryPassphrase`; `POST /admin/users/:id/reset` issues a new one; `POST /auth/passphrase` sets the user's own. `POST /auth/login` may return `mustChangePassphrase: true` (the user is `INVITED`); the server then refuses every route except `GET /me`, `POST /auth/passphrase` and `POST /auth/logout`. Login no longer flips a user to `ACTIVE`: only choosing a passphrase does. Replaces "no usable passphrase until the invite is accepted".
 - v2.4 (web): demo-only `GET /family/demo-accounts` so reviewers can tap any demo mother or next of kin. Must stay off (`FAMILY_DEMO_CODES` unset) anywhere real data could exist: it lists names and phone numbers without sign-in.
 - v2.4: mother identifiers and more ANC tests. Every mother gets a **Mama Care ID** (`careId`, `MC-XXXX-XXXX`, unique across facilities); registration takes optional `nationalId` and `ancCardNo`. New `POST /mothers/lookup` finds a mother at any facility by exact ID and returns a summary without sensitive results. Observations add `HIV`, `SYPHILIS`, `URINE_PROTEIN` (qualitative) and `BLOOD_GLUCOSE`, `IPTP_DOSE`, `TETANUS_DOSE`, `FETAL_HEART_RATE`, `FUNDAL_HEIGHT_CM`. `motherWire` adds `careId`, `nationalId`, `ancCardNo`, `latestResults` (optional in the schema until the web mock fills them; the server always sends them). The referral payload adds `results` and `mother.careId`. HIV and syphilis are sensitive (CLAUDE.md rule 9).
 

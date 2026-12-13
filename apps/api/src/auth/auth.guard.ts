@@ -1,8 +1,8 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Role } from '@mama-care/shared';
 import { PrismaService } from '../prisma/prisma.service';
-import { IS_FAMILY, IS_PUBLIC, type AuthUser, type FamilyViewer } from './current-user';
+import { ALLOW_FIRST_LOGIN, IS_FAMILY, IS_PUBLIC, type AuthUser, type FamilyViewer } from './current-user';
 import { verifyToken } from './token';
 
 /**
@@ -39,6 +39,10 @@ export class AuthGuard implements CanActivate {
 
     const user = await loadUser(this.prisma, claims.sub);
     if (!user) throw new UnauthorizedException('Sign in again');
+    // A temporary passphrase opens nothing but the change-passphrase flow.
+    if (user.mustChangePassphrase && !this.reflector.getAllAndOverride<boolean>(ALLOW_FIRST_LOGIN, [ctx.getHandler(), ctx.getClass()])) {
+      throw new ForbiddenException('Set your own passphrase first');
+    }
     req.user = user;
     return true;
   }
@@ -56,6 +60,7 @@ export async function loadUser(prisma: PrismaService, userId: string): Promise<A
     staffId: u.staffId,
     name: u.name,
     memberships: u.roles.map((r) => ({ facilityId: r.facilityId, facilityName: r.facility.name, role: r.role as Role })),
+    mustChangePassphrase: u.status === 'INVITED',
   };
 }
 

@@ -20,6 +20,7 @@ services:
       - { key: DEMO_RESET_ENABLED, value: "true" }
       - { key: FAMILY_DEMO_CODES, value: "true" }
       - { key: ESCALATION_POLL_MS, value: "1000" }
+      - { key: RUN_WORKER, value: "true" } # the API runs the escalation worker itself; a separate worker service is then optional
   - type: worker
     name: mama-care-worker
     runtime: node

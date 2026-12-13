@@ -1,5 +1,5 @@
 import type {
-  FamilyDemoAccountWire, FamilyHelpResponse, FamilyReportRequest, FamilyReportResponse, FamilySharingWire, FamilyVerifyResponse, FamilyViewWire,
+  InviteUserResponse, ResetPassphraseResponse, FamilyDemoAccountWire, FamilyHelpResponse, FamilyReportRequest, FamilyReportResponse, FamilySharingWire, FamilyVerifyResponse, FamilyViewWire,
   AdminDashboardWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest,
   DuplicateCandidateWire, FlagDetailWire, HomeSummaryWire, MessageWire, RecordContactRequest, RecordDeliveryRequest,
   MotherWire, RecordObservationRequest, ResultWire, ReferralDetailWire, ReferralWire, RegisterMotherRequest, SessionWire, TimelineEntryWire,
@@ -58,7 +58,9 @@ export interface CreateReferralInput {
 }
 
 export interface Api {
-  login(identifier: string, passphrase: string): Promise<Session>;
+  /** `mustChangePassphrase`: signed in with a temporary passphrase; only the set-your-own step is open. */
+  login(identifier: string, passphrase: string): Promise<Session & { mustChangePassphrase?: boolean }>;
+  changePassphrase(currentPassphrase: string, newPassphrase: string): Promise<void>;
   me(): Promise<Session>;
   logout(): Promise<void>;
   listMothers(): Promise<MotherDto[]>;
@@ -77,7 +79,8 @@ export interface Api {
   duplicateCheck(req: { name: string; village: string; dateOfBirth?: string; estimatedAge?: number; phone?: string }): Promise<DuplicateCandidateWire[]>;
   adminDashboard(): Promise<AdminDashboardWire>;
   adminUsers(): Promise<AdminUserWire[]>;
-  inviteUser(req: { name: string; phone: string; facilityId: string; role: Role }): Promise<AdminUserWire>;
+  inviteUser(req: { name: string; phone: string; facilityId: string; role: Role }): Promise<InviteUserResponse>;
+  resetPassphrase(userId: string): Promise<ResetPassphraseResponse>;
   getChain(facilityId: string, type: ChainWire["type"]): Promise<ChainWire>;
   saveChain(chain: ChainWire): Promise<ChainWire>;
   adminAudit(): Promise<AuditEntryWire[]>;

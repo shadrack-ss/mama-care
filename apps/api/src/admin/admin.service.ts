@@ -1,13 +1,20 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { hash } from '@node-rs/argon2';
-import type { AdminDashboardWire, AdminUserWire, AuditEntryWire, ChainWire } from '@mama-care/shared';
-import { randomBytes } from 'node:crypto';
+import type { AdminDashboardWire, AdminUserWire, AuditEntryWire, ChainWire, InviteUserResponse, ResetPassphraseResponse } from '@mama-care/shared';
+import { randomInt } from 'node:crypto';
 import { uuidv7 } from 'uuidv7';
 import { AuditService } from '../audit/audit.service';
 import { facilitiesWith, requireRole, type AuthUser } from '../auth/current-user';
 import { seedDemo } from '../demo/seed';
 import { kampalaDate } from '../mothers/mother-view';
 import { PrismaService } from '../prisma/prisma.service';
+
+/** Twelve characters in three groups, without look-alikes (no 0/O, 1/I/L), so it can be read out over the phone. */
+const TEMP_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export function newTemporaryPassphrase(): string {
+  const group = () => Array.from({ length: 4 }, () => TEMP_ALPHABET[randomInt(TEMP_ALPHABET.length)]).join('');
+  return `${group()}-${group()}-${group()}`;
+}
 
 const ROLE_LABEL = { NURSING: 'Nurse / midwife', CLINICAL: 'Clinician', ADMIN: 'Administrator' } as const;
 
@@ -100,13 +107,15 @@ export class AdminService {
   }
 
   /** Users never choose their own role or facility: an administrator invites them. */
-  async invite(user: AuthUser, req: { name: string; phone: string; facilityId: string; role: 'NURSING' | 'CLINICAL' | 'ADMIN' }): Promise<AdminUserWire> {
+  async invite(user: AuthUser, req: { name: string; phone: string; facilityId: string; role: 'NURSING' | 'CLINICAL' | 'ADMIN' }): Promise<InviteUserResponse> {
     requireRole(user, req.facilityId, ['ADMIN']);
     const facility = await this.prisma.facility.findUniqueOrThrow({ where: { id: req.facilityId } });
     const prefix = facility.mohFacilityCode.split('-')[1] ?? 'USR';
     const id = uuidv7();
-    // No usable passphrase until the invite is accepted; the random secret is never shown.
-    const passwordHash = await hash(randomBytes(32).toString('hex'));
+    // A one-time temporary passphrase: shown to the administrator once, stored only as a hash, and it only
+    // opens the "set your own passphrase" step (status stays INVITED until they do).
+    const temporaryPassphrase = newTemporaryPassphrase();
+    const passwordHash = await hash(temporaryPassphrase);
     const staffId = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'staff:' + prefix}))`;
       const n = await tx.user.count({ where: { staffId: { startsWith: `${prefix}-` } } });
@@ -118,8 +127,27 @@ export class AdminService {
     });
     return {
       id, name: req.name.trim(), staffId, facilityId: facility.id, facilityName: facility.name,
-      roleLabel: ROLE_LABEL[req.role], status: 'INVITED', lastActiveAt: null,
+      roleLabel: ROLE_LABEL[req.role], status: 'INVITED', lastActiveAt: null, temporaryPassphrase,
     };
+  }
+
+  /**
+   * Forgotten passphrase: issues a new one-time temporary passphrase and puts the user back to Invited, so
+   * they must choose their own again. An administrator can reset staff at their own facilities, never themselves.
+   */
+  async resetPassphrase(user: AuthUser, targetId: string): Promise<ResetPassphraseResponse> {
+    if (targetId === user.id) throw new ForbiddenException('Use Change passphrase for your own account');
+    const target = await this.prisma.user.findUnique({ where: { id: targetId }, include: { roles: true } });
+    const facilities = this.scope(user);
+    const shared = target?.roles.filter((r) => facilities.includes(r.facilityId)) ?? [];
+    if (!target || shared.length === 0) throw new NotFoundException('User not found');
+    const temporaryPassphrase = newTemporaryPassphrase();
+    const passwordHash = await hash(temporaryPassphrase);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: target.id }, data: { passwordHash, status: 'INVITED', locked: false } });
+      await this.audit.append(tx, { actorId: user.id, facilityId: shared[0]!.facilityId, action: 'admin.reset_passphrase', entity: 'app_user', entityId: target.id });
+    });
+    return { ok: true, temporaryPassphrase };
   }
 
   async auditLog(user: AuthUser): Promise<AuditEntryWire[]> {

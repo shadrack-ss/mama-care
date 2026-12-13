@@ -13,7 +13,13 @@ export interface AuthUser {
   staffId: string;
   name: string;
   memberships: Membership[];
+  /** Signed in with a temporary passphrase (invited, or reset by an administrator): may only set their own. */
+  mustChangePassphrase: boolean;
 }
+
+export const ALLOW_FIRST_LOGIN = 'allowFirstLogin';
+/** The only routes a user on a temporary passphrase may call: who am I, set my passphrase, sign out. */
+export const AllowFirstLogin = () => SetMetadata(ALLOW_FIRST_LOGIN, true);
 
 export const IS_PUBLIC = 'isPublic';
 /** Marks a route that needs no token (login, health). Everything else requires one. */

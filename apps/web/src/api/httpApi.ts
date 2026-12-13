@@ -81,6 +81,8 @@ export function httpWireApi(baseUrl: string): WireApi {
     adminDashboard: () => call("GET /admin/dashboard", "/admin/dashboard"),
     adminUsers: () => call("GET /admin/users", "/admin/users"),
     inviteUser: (req) => post("POST /admin/users", "/admin/users", req),
+    resetPassphrase: (id) => post("POST /admin/users/:id/reset", `/admin/users/${e(id)}/reset`),
+    changePassphrase: (req) => post("POST /auth/passphrase", "/auth/passphrase", req),
     getChain: (facilityId, type) => call("GET /admin/chains/:facilityId/:type", `/admin/chains/${e(facilityId)}/${e(type)}`),
     saveChain: (chain) => call("PUT /admin/chains/:facilityId/:type", `/admin/chains/${e(chain.facilityId)}/${e(chain.type)}`, chain),
     adminAudit: () => call("GET /admin/audit", "/admin/audit"),

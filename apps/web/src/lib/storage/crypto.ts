@@ -98,3 +98,19 @@ export async function decryptRecord<T>(key: DataKey, rec: { iv: string; ct: stri
   const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(rec.iv) }, key, unb64(rec.ct));
   return JSON.parse(dec.decode(pt)) as T;
 }
+
+/**
+ * Change the passphrase that protects this device's data key, keeping the key (and so every encrypted
+ * record and queued write) unchanged. Called after the server accepted the new passphrase.
+ */
+export async function rewrapKey(oldPassphrase: string, newPassphrase: string, w: WrappedKey): Promise<WrappedKey> {
+  if (w.wrapped === "plain" || !hasWebCrypto()) return w;
+  if (newPassphrase.length < MIN_PASSPHRASE_LENGTH) throw new Error('Passphrase too short');
+  const dataKey = await unlock(oldPassphrase, w); // extractable, so it can be wrapped again
+  if (isPlainKey(dataKey)) return w;
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const kek = await deriveKek(newPassphrase, salt, PBKDF2_ITERATIONS);
+  const wrapped = new Uint8Array(await crypto.subtle.wrapKey('raw', dataKey, kek, { name: 'AES-GCM', iv }));
+  return { salt: b64(salt), iv: b64(iv), wrapped: b64(wrapped), iterations: PBKDF2_ITERATIONS };
+}
