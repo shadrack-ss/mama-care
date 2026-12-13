@@ -515,6 +515,14 @@ export const auditEntryWire = z.object({
   id: z.string(), at: iso, user: z.string(), action: z.string(), record: z.string(), device: z.string(), result: z.string(),
 });
 
+/**
+ * Withdraw a referral that has not arrived. Only the sending facility may. Everyone who was alerted is told to
+ * stand down (facility and code only). The reason is kept on the referral and never sent in an SMS or push.
+ */
+export const cancelReferralRequest = z.object({ reason: z.string().trim().min(1).max(300).optional() }).strict();
+/** Correct the reason while the referral is still open (not yet arrived). Destination and urgency are not editable: cancel and send a new one. */
+export const amendReferralRequest = z.object({ reason: z.string().trim().min(1).max(1000) }).strict();
+
 export const createReferralRequest = z.object({
   id,
   idemKey: z.string().min(8),
@@ -610,6 +618,8 @@ export const ROUTES = {
   'GET /referrals': { response: z.array(referralWire) },
   'POST /referrals': { request: createReferralRequest, response: referralWire },
   'GET /referrals/:id': { response: referralDetailWire },
+  'PUT /referrals/:id': { request: amendReferralRequest, response: referralWire },
+  'POST /referrals/:id/cancel': { request: cancelReferralRequest, response: referralWire },
   'POST /referrals/:id/acknowledge': { request: acknowledgeRequest, response: referralWire },
   'POST /referrals/:id/arrive': { response: referralWire },
   'POST /referrals/:id/close': { request: closeRequest, response: referralWire },
@@ -668,6 +678,8 @@ export type AdminUserWire = z.infer<typeof adminUserWire>;
 export type InviteUserResponse = z.infer<typeof inviteUserResponse>;
 export type ResetPassphraseResponse = z.infer<typeof resetPassphraseResponse>;
 export type ChangePassphraseRequest = z.infer<typeof changePassphraseRequest>;
+export type CancelReferralRequest = z.infer<typeof cancelReferralRequest>;
+export type AmendReferralRequest = z.infer<typeof amendReferralRequest>;
 export type ChainWire = z.infer<typeof chainWire>;
 export type AuditEntryWire = z.infer<typeof auditEntryWire>;
 export type HomeSummaryWire = z.infer<typeof homeSummaryWire>;

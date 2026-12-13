@@ -916,3 +916,14 @@ button.rd-list__item:hover { background: #fafcfe; }
 /* Set-your-passphrase step */
 .rd-auth__fields label small { display: block; margin-top: 4px; font-size: 12px; color: var(--rd-muted); font-weight: 400; }
 .rd-auth__fields label small.rd-auth__error-text { color: var(--rd-red); }
+
+/* Edit and cancel a referral */
+.rd-manage { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.rd-manage .rd-btn { justify-content: center; }
+.rd-btn--danger-text { color: var(--rd-red); border-color: var(--rd-red-line, #f0b8b8); }
+.rd-manage__panel { margin-top: 12px; padding: 14px; border: 1px solid var(--rd-border); border-radius: 12px; background: #fafbfd; display: grid; gap: 10px; }
+.rd-manage__panel h4 { margin: 0; font-size: 15px; }
+.rd-manage__panel label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; color: var(--rd-muted); }
+.rd-manage__panel input, .rd-manage__panel select, .rd-manage__panel textarea { font: inherit; padding: 9px 11px; border: 1px solid var(--rd-border); border-radius: 9px; background: #fff; color: var(--rd-ink, inherit); }
+.rd-manage__row { display: flex; gap: 8px; flex-wrap: wrap; }
+.rd-btn--danger { background: var(--rd-red); color: #fff; border-color: var(--rd-red); }

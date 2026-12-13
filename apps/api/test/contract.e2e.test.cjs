@@ -663,3 +663,74 @@ test('contract: invite gives a temporary passphrase, first sign-in must set thei
   assert.ok(audits.length >= 3);
   assert.ok(audits.every((a) => !JSON.stringify(a.detail).includes(temp) && !JSON.stringify(a.detail).includes(mine)));
 });
+
+test('contract: the sender can edit the reason and cancel a referral (REF-22)', async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const nurse = await login('KAM-001');
+  const doctor = await login('NAK-001');
+  const from = nurse.session.memberships[0].facilityId;
+  const to = doctor.session.memberships[0].facilityId;
+  const mothers = await call('GET', '/mothers', nurse.accessToken);
+  const make = async (motherIdx) => {
+    const req = { id: uuidv7(), idemKey: uuidv7(), motherId: mothers.body[motherIdx].id, fromFacilityId: from, toFacilityId: to, reason: 'Original reason', urgency: 'URGENT', createdAt: now() };
+    const r = await call('POST', '/referrals', nurse.accessToken, req);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return r.body;
+  };
+
+  // ---- edit
+  const a = await make(0);
+  const edit = { reason: 'Raised blood pressure and no haemoglobin result' };
+  assertContract('PUT /referrals/:id', 'request', edit);
+  const amended = await call('PUT', `/referrals/${a.id}`, nurse.accessToken, edit);
+  assert.equal(amended.status, 200, JSON.stringify(amended.body));
+  assertContract('PUT /referrals/:id', 'response', amended.body);
+  assert.equal(amended.body.reason, edit.reason);
+  const detail = await call('GET', `/referrals/${a.id}`, doctor.accessToken);
+  assert.equal(detail.body.payload.summary, edit.reason, 'the receiving clinician reads the corrected reason in the payload');
+  assert.equal((await call('PUT', `/referrals/${a.id}`, doctor.accessToken, edit)).status, 403, 'the receiving facility cannot edit the sender\'s referral');
+  assert.equal((await call('PUT', `/referrals/${a.id}`, nurse.accessToken, { reason: '   ' })).status, 400, 'a blank reason is refused');
+  const audit = await prisma.auditEntry.findMany({ where: { action: 'referral.amend', entityId: a.id } });
+  assert.equal(audit.length, 1);
+  assert.ok(!JSON.stringify(audit[0].detail).includes('blood pressure'), 'the new text is not written to the audit');
+
+  // ---- cancel
+  assert.equal((await call('POST', `/referrals/${a.id}/cancel`, doctor.accessToken, {})).status, 403, 'only the sending facility can cancel');
+  const cancel = { reason: 'Mother improved, no transfer needed' };
+  assertContract('POST /referrals/:id/cancel', 'request', cancel);
+  const done = await call('POST', `/referrals/${a.id}/cancel`, nurse.accessToken, cancel);
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assertContract('POST /referrals/:id/cancel', 'response', done.body);
+  assert.equal(done.body.state, 'CANCELLED');
+  assert.equal(done.body.level, null);
+  assert.equal(done.body.nextDueAt, null);
+  assert.match(done.body.closedReason, /Cancelled by the sending facility/);
+  const open = await prisma.escalationStep.count({ where: { referralId: a.id, firedAt: null, cancelledAt: null } });
+  assert.equal(open, 0, 'no escalation step is left to fire');
+  assert.equal((await call('POST', `/referrals/${a.id}/cancel`, nurse.accessToken, {})).status, 200, 'cancelling twice is harmless');
+  assert.equal((await call('POST', `/referrals/${a.id}/acknowledge`, doctor.accessToken, {})).status, 409, 'a cancelled referral cannot be acknowledged');
+  assert.equal((await call('PUT', `/referrals/${a.id}`, nurse.accessToken, edit)).status, 409, 'nor edited');
+
+  // Everyone who was alerted is told to stand down, with facility and code only.
+  const told = await prisma.notification.findMany({ where: { referralId: a.id, templateCode: { in: ['REFERRAL_CANCELLED', 'REFERRAL_UPDATED', 'KIN_CANCELLED'] } } });
+  assert.ok(told.some((n) => n.templateCode === 'REFERRAL_CANCELLED'), 'the receiving desk is told');
+  assert.ok(told.some((n) => n.templateCode === 'REFERRAL_UPDATED'), 'and told about the edit');
+  for (const n of told) {
+    assert.ok(n.body.includes(a.referenceCode), 'carries the reference code');
+    assert.ok(!/improved|blood pressure|haemoglobin/i.test(n.body) && !n.body.includes(a.motherName), `no patient detail in ${n.templateCode}`);
+  }
+
+  // ---- after arrival the sender can no longer cancel
+  const b = await make(1);
+  assert.equal((await call('POST', `/referrals/${b.id}/acknowledge`, doctor.accessToken, {})).status, 200);
+  assert.equal((await call('POST', `/referrals/${b.id}/arrive`, doctor.accessToken, {})).status, 200);
+  assert.equal((await call('POST', `/referrals/${b.id}/cancel`, nurse.accessToken, {})).status, 409, 'she has arrived');
+  assert.equal((await call('PUT', `/referrals/${b.id}`, nurse.accessToken, edit)).status, 409);
+
+  // ---- an acknowledged referral can still be cancelled (the desk is told)
+  const c = await make(2);
+  assert.equal((await call('POST', `/referrals/${c.id}/acknowledge`, doctor.accessToken, {})).status, 200);
+  const cc = await call('POST', `/referrals/${c.id}/cancel`, nurse.accessToken, {});
+  assert.equal(cc.status, 200);
+  assert.equal(cc.body.state, 'CANCELLED');
+});

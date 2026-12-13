@@ -324,7 +324,7 @@ This is the core. The engine is domain-agnostic; maternal content travels in the
 | REF-19 | **Back-referral and feedback:** on closing, the receiving facility sends a short outcome note to the referring facility (diagnosis category, outcome, follow-up needed). Shown on the mother's timeline. | P1 | To build |
 | REF-20 | **Referral types and chains:** `URGENT`, `ROUTINE`, `MENTAL_HEALTH`, each with its own chain and repeat interval. | P1 | Partial (chain types exist; mental-health flow to build) |
 | REF-21 | **Re-route:** a sender or admin can redirect an unacknowledged referral to another facility; the chain and ladder restart and the audit shows both. | P2 | To build |
-| REF-22 | **Cancel/withdraw** a referral with a reason (for example mother improved or declined); recipients are told to stand down. | P1 | To build |
+| REF-22 | **Cancel/withdraw** a referral with a reason (for example mother improved or declined); recipients are told to stand down. Also **edit the reason** while open. A referral still in the phone's outbox can be edited (destination, urgency, reason) or removed. | P1 | Built (contract v2.6) |
 | REF-23 | **Escalation policy for unacknowledged referrals:** after a configurable number of cycles the referral is flagged for the district focal person and the sender is prompted to phone and consider alternatives. | P1 | To build |
 | REF-24 | The referral engine and its shared module contain **no obstetric fields**. | P0 | Built |
 

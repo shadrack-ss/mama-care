@@ -354,6 +354,29 @@ export const mockWireApi: WireApi = {
     if (r.stage === "ACKNOWLEDGED") { r.stage = "ARRIVED"; log(db, "Marked arrived", `R-${r.referenceCode}`); save(db); }
     return view(r);
   },
+  async cancelReferral(id, { reason }) {
+    await wait();
+    const db = load();
+    const r = db.referrals.find((x) => x.id === id);
+    if (!r) throw new Error("Referral not found");
+    if (r.stage === "ARRIVED") throw new Error("She has arrived: the receiving facility closes this referral");
+    if (r.closedState === "CANCELLED") return view(r); // cancelling twice is harmless
+    if (r.stage === "CLOSED") throw new Error("This referral is already closed");
+    r.stage = "CLOSED"; r.closedState = "CANCELLED";
+    r.closedReason = reason ? `Cancelled by the sending facility: ${reason}` : "Cancelled by the sending facility";
+    log(db, "Cancelled referral", `R-${r.referenceCode}`); save(db);
+    return view(r);
+  },
+  async amendReferral(id, { reason }) {
+    await wait();
+    const db = load();
+    const r = db.referrals.find((x) => x.id === id);
+    if (!r) throw new Error("Referral not found");
+    if (r.stage === "CLOSED" || r.stage === "ARRIVED") throw new Error("This referral can no longer be edited");
+    if (!reason.trim()) throw new Error("Write a reason");
+    r.reason = reason.trim(); log(db, "Edited referral", `R-${r.referenceCode}`); save(db);
+    return view(r);
+  },
   async close(id, { outcome, result, note }) {
     await wait();
     const reason = [result, note].filter(Boolean).join(" · ") || outcome;

@@ -11,7 +11,10 @@ import {
   needsEscalation,
   transition,
   type ChainWire,
+  type CancelReferralRequest,
+  type AmendReferralRequest,
   type CloseRequest,
+  isTerminal,
   type ReferralDetailWire,
   type ReferralPayloadWire,
   type ReferralState,
@@ -329,6 +332,81 @@ export class ReferralService {
       await this.cancelPending(tx, id);
     }, { outcome: req.outcome });
     return this.wire(id);
+  }
+
+  /**
+   * The sending facility withdraws a referral that has not arrived (REF-22). Pending escalation steps are stopped,
+   * everyone who was alerted is told to stand down, and next of kin who were told are told. Facility and code only.
+   */
+  async cancel(user: AuthUser, id: string, req: CancelReferralRequest): Promise<ReferralWire> {
+    const r = await this.one(id);
+    requireRole(user, r.fromFacilityId, CARE_ROLES);
+    if (r.state === 'ARRIVED') throw new ConflictException('She has arrived: the receiving facility closes this referral');
+    const reason = req.reason?.trim();
+    await this.moveTo(id, 'CANCELLED', user.id, async (tx) => {
+      await tx.referral.update({ where: { id }, data: { closedAt: new Date(), closedBy: user.id, closureReason: reason ? `Cancelled by the sending facility: ${reason}` : 'Cancelled by the sending facility' } });
+      await this.cancelPending(tx, id);
+      const from = await tx.facility.findUniqueOrThrow({ where: { id: r.fromFacilityId }, select: { name: true } });
+      const to = await tx.facility.findUniqueOrThrow({ where: { id: r.toFacilityId }, select: { name: true } });
+      await this.tellAlerted(tx, id, r, 'REFERRAL_CANCELLED', TEMPLATES.referralCancelled(from.name, r.referenceCode), 'cancel');
+      await this.notifyKinWith(tx, r.episode.motherId, r.toFacilityId, id, 'KIN_CANCELLED', TEMPLATES.kinCancelled(to.name, r.referenceCode));
+    });
+    return this.wire(id);
+  }
+
+  /** Correct the reason while the referral is open. The encrypted payload the receiving clinician reads is updated too. */
+  async amend(user: AuthUser, id: string, req: AmendReferralRequest): Promise<ReferralWire> {
+    const r = await this.one(id);
+    requireRole(user, r.fromFacilityId, CARE_ROLES);
+    await this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ state: ReferralState }[]>`SELECT state FROM referral WHERE id = ${id}::uuid FOR UPDATE`;
+      const state = rows[0]?.state;
+      if (!state) throw new NotFoundException('Referral not found');
+      if (isTerminal(state) || state === 'ARRIVED') throw new ConflictException('This referral can no longer be edited');
+      const p = await tx.referralPayload.findUniqueOrThrow({ where: { referralId: id } });
+      const payload = decryptField<ReferralPayloadWire>(p.bodyEnc);
+      await tx.referralPayload.update({ where: { referralId: id }, data: { bodyEnc: encryptField({ ...payload, summary: req.reason }) } });
+      await tx.referral.update({ where: { id }, data: { reason: req.reason } });
+      const from = await tx.facility.findUniqueOrThrow({ where: { id: r.fromFacilityId }, select: { name: true } });
+      await this.tellAlerted(tx, id, r, 'REFERRAL_UPDATED', TEMPLATES.referralUpdated(from.name, r.referenceCode), `amend:${uuidv7()}`);
+      // The new text is not written to the audit detail, only that it changed.
+      await this.audit.append(tx, { actorId: user.id, facilityId: r.toFacilityId, action: 'referral.amend', entity: 'referral', entityId: id, detail: { field: 'reason' } });
+    });
+    return this.wire(id);
+  }
+
+  /** Tells the people the ladder has already reached (or, if no level has fired yet, level 1). Same channels as the alert. */
+  private async tellAlerted(tx: Tx, referralId: string, r: ReferralRow, templateCode: string, body: string, key: string) {
+    const chain = r.chain as unknown as ChainWire;
+    const fired = await tx.escalationStep.findMany({ where: { referralId, firedAt: { not: null } }, select: { level: true } });
+    const levels = new Set(fired.map((s) => s.level));
+    if (!levels.size) levels.add(chain.levels?.[0]?.level ?? 1);
+    for (const level of (chain.levels ?? []).filter((l) => levels.has(l.level))) {
+      const users = level.userIds.length ? await tx.user.findMany({ where: { id: { in: level.userIds } }, select: { id: true, phone: true } }) : [];
+      for (const u of users) {
+        for (const channel of level.channels) {
+          if (channel === 'CALL') continue;
+          await this.notify.send(tx, {
+            facilityId: r.toFacilityId, referralId, channel, recipient: channel === 'SMS' ? u.phone ?? '' : u.id, recipientLabel: 'Receiving desk',
+            templateCode, body, idemKey: `${referralId}:${key}:${u.id}:${channel}`,
+            ...(channel === 'SMS' && !u.phone ? { suppressedReason: 'No phone number registered for this user' } : {}),
+          });
+        }
+      }
+    }
+  }
+
+  private async notifyKinWith(tx: Tx, motherId: string, facilityId: string, referralId: string, templateCode: string, body: string) {
+    const kin = await tx.nextOfKin.findMany({ where: { motherId }, include: { consents: { where: { purpose: 'SMS_KIN' }, orderBy: { grantedAt: 'desc' } } } });
+    for (const k of kin) {
+      const c = k.consents[0];
+      const consented = !!c && c.granted && !c.revokedAt;
+      await this.notify.send(tx, {
+        facilityId, referralId, motherId, channel: 'SMS', recipient: k.phone, recipientLabel: 'Next of kin', templateCode, body,
+        idemKey: `${referralId}:${templateCode}:${k.id}`,
+        ...(consented ? {} : { suppressedReason: 'No SMS consent recorded for this next of kin' }),
+      });
+    }
   }
 
   private cancelPending(tx: Tx, referralId: string) {

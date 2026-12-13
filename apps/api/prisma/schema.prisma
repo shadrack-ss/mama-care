@@ -69,6 +69,7 @@ enum ReferralState {
   CLOSED
   CLOSED_NOT_ARRIVED
   CLOSED_UNACKNOWLEDGED
+  CANCELLED
 }
 
 enum ConsentPurpose {

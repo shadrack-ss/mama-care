@@ -67,6 +67,10 @@ export interface Api {
   createReferral(input: CreateReferralInput): Promise<ReferralDto>;
   /** No actor argument: the server takes the user from the session. */
   acknowledge(id: string): Promise<ReferralDto>;
+  /** The sending facility withdraws a referral that has not arrived. Everyone alerted is told to stand down. */
+  cancelReferral(id: string, reason?: string): Promise<ReferralDto>;
+  /** Correct the reason while the referral is still open. */
+  amendReferral(id: string, reason: string): Promise<ReferralDto>;
   arrive(id: string): Promise<ReferralDto>;
   close(id: string, req: CloseRequest): Promise<ReferralDto>;
   /** Observations only; the server computes the flags. */

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { uuidv7 } from "uuidv7";
 import { api, NetworkError, type CreateReferralInput, type ReferralDto, type Visit } from "../api";
 import type { CloseRequest, RecordContactRequest, RecordDeliveryRequest, RecordObservationRequest, RegisterMotherRequest } from "@mama-care/shared";
-import { decryptRecord } from "../lib/storage/crypto";
+import { decryptRecord, encryptRecord } from "../lib/storage/crypto";
 import { db, type OutboxRow } from "../lib/storage/db";
 import { pushOutbox, saveWithOutbox } from "../lib/sync/outbox";
 import { useApp } from "./app";
@@ -15,6 +15,8 @@ type Op =
   | { entity: "referral_ack"; value: { id: string } }
   | { entity: "referral_arrive"; value: { id: string } }
   | { entity: "referral_close"; value: { id: string; req: CloseRequest } }
+  | { entity: "referral_cancel"; value: { id: string; reason?: string } }
+  | { entity: "referral_amend"; value: { id: string; reason: string } }
   | { entity: "visit"; value: { motherId: string; req: RecordContactRequest } }
   | { entity: "mother"; value: RegisterMotherRequest }
   | { entity: "observation"; value: { motherId: string; req: RecordObservationRequest } }
@@ -45,6 +47,8 @@ export function useSync() {
               case "referral_ack": await api.acknowledge((v as { id: string }).id); break;
               case "referral_arrive": await api.arrive((v as { id: string }).id); break;
               case "referral_close": { const c = v as { id: string; req: CloseRequest }; await api.close(c.id, c.req); break; }
+              case "referral_cancel": { const c = v as { id: string; reason?: string }; await api.cancelReferral(c.id, c.reason); break; }
+              case "referral_amend": { const c = v as { id: string; reason: string }; await api.amendReferral(c.id, c.reason); break; }
               case "observation": { const o = v as { motherId: string; req: RecordObservationRequest }; await api.recordObservation(o.motherId, o.req); break; }
               case "delivery": { const d = v as { motherId: string; req: RecordDeliveryRequest }; await api.recordDelivery(d.motherId, d.req); break; }
               case "flag_ack": await api.acknowledgeFlag((v as { id: string }).id); break;
@@ -91,6 +95,9 @@ export function useSync() {
     acknowledge: (id: string) => enqueue({ entity: "referral_ack", value: { id } }),
     arrive: (id: string) => enqueue({ entity: "referral_arrive", value: { id } }),
     close: (id: string, req: CloseRequest) => enqueue({ entity: "referral_close", value: { id, req } }),
+    /** For a referral already on the server. One that is still in this phone's outbox is handled by `discardPendingReferral`. */
+    cancelReferral: (id: string, reason?: string) => enqueue({ entity: "referral_cancel", value: { id, ...(reason ? { reason } : {}) } }),
+    amendReferral: (id: string, reason: string) => enqueue({ entity: "referral_amend", value: { id, reason } }),
     recordObservation: (motherId: string, req: RecordObservationRequest) => enqueue({ entity: "observation", value: { motherId, req } }),
     recordDelivery: (motherId: string, req: RecordDeliveryRequest) => enqueue({ entity: "delivery", value: { motherId, req } }),
     acknowledgeFlag: (id: string) => enqueue({ entity: "flag_ack", value: { id } }),
@@ -143,6 +150,8 @@ export async function loadOutbox(key: DataKey, nameOf: (motherId: string) => str
       case "referral_ack": return { label: "Acknowledge referral", sub: "Priority lane" };
       case "referral_arrive": return { label: "Mark arrived", sub: "Priority lane" };
       case "referral_close": return { label: "Close referral", sub: "Priority lane" };
+      case "referral_cancel": return { label: "Cancel referral", sub: "Priority lane" };
+      case "referral_amend": return { label: "Edit referral", sub: "Priority lane" };
       case "observation": return { label: `Result · ${nameOf(v.motherId)}`, sub: "Haemoglobin" };
       case "delivery": return { label: `Delivery · ${nameOf(v.motherId)}`, sub: "Delivery record" };
       default: return { label: "Flag acknowledged", sub: "" };
@@ -156,4 +165,35 @@ export async function loadOutbox(key: DataKey, nameOf: (motherId: string) => str
     try { out.push({ id: r.id, ...describe(r.entity, await decryptRecord<Any>(key, r)), sent: true }); } catch { /* skip unreadable */ }
   }
   return out;
+}
+
+
+/**
+ * A referral that is still only on this phone (never accepted by the server) can be withdrawn without a trace:
+ * nobody was alerted, so nobody needs telling. Removes its outbox entry and its saved copy together.
+ */
+export async function discardPendingReferral(id: string): Promise<void> {
+  await db.transaction("rw", db.outbox, db.records, async () => {
+    await db.outbox.where("entityId").equals(id).and((r) => r.entity === "referral").delete();
+    await db.records.delete(id);
+  });
+}
+
+/**
+ * Edit a referral that is still in the outbox (typically one the server refused, such as a wrong destination).
+ * The entry is re-encrypted in place, keeps its place in the queue, and the old refusal is cleared so it is tried again.
+ */
+export async function updatePendingReferral(
+  key: DataKey,
+  id: string,
+  patch: Partial<Pick<CreateReferralInput, "toFacilityId" | "reason" | "urgency">>,
+): Promise<void> {
+  const row = await db.outbox.where("entityId").equals(id).and((r) => r.entity === "referral").first();
+  if (!row) throw new Error("This referral has already reached the server. Use Edit reason on the referral instead.");
+  const current = await decryptRecord<CreateReferralInput>(key, row);
+  const sealed = await encryptRecord(key, { ...current, ...patch });
+  await db.transaction("rw", db.outbox, db.records, async () => {
+    await db.outbox.update(row.seq!, { iv: sealed.iv, ct: sealed.ct, lastError: undefined, attempts: 0 });
+    await db.records.update(id, { iv: sealed.iv, ct: sealed.ct, syncState: "SAVED_LOCAL", updatedAt: Date.now() });
+  });
 }

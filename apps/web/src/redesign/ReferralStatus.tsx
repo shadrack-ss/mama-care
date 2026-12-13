@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { facilities, type ReferralDto } from "../api";
 import { formatDuration, isOpen, urgencyLabel, useNow } from "../lib/labels";
 import { Icon } from "./Icon";
@@ -15,8 +16,14 @@ interface Step { title: string; sub?: string; tone: Tone }
  * (from server timestamps; the server runs the escalation even if this phone goes offline), and the
  * journey from saved to outcome.
  */
-export function ReferralStatus({ referral: r, offline, onRetry, onBack, onOpenMother }: {
+export function ReferralStatus({ referral: r, offline, onRetry, onBack, onOpenMother, canManage = false, onCancel, onEdit }: {
   referral: ReferralDto; offline: boolean; onRetry: () => void; onBack: () => void; onOpenMother: () => void;
+  /** The signed-in user is at the sending facility. Only the sender can edit or cancel. */
+  canManage?: boolean;
+  /** Withdraw it. Unsent: removed from this phone. Sent: the server tells everyone alerted to stand down. */
+  onCancel?: (reason?: string) => Promise<void>;
+  /** Change the reason (and, while still unsent, the destination and urgency). */
+  onEdit?: (patch: { reason: string; toFacilityId?: string; urgency?: ReferralDto["urgency"] }) => Promise<void>;
 }) {
   const now = useNow(500);
   const to = facilityName(r.toFacilityId);
@@ -25,12 +32,16 @@ export function ReferralStatus({ referral: r, offline, onRetry, onBack, onOpenMo
   const toNext = r.nextDueAt ? r.nextDueAt - now : 0;
   const acked = !!r.acknowledgedAt || ["ACKNOWLEDGED", "ARRIVED", "CLOSED"].includes(r.state);
   const arrived = r.state === "ARRIVED" || r.state === "CLOSED";
-  const closed = r.state.startsWith("CLOSED");
+  const cancelled = r.state === "CANCELLED";
+  const closed = r.state.startsWith("CLOSED") || cancelled;
+  const [panel, setPanel] = useState<"edit" | "cancel" | null>(null);
   const ackAfter = r.acknowledgedAt ? formatDuration(r.acknowledgedAt - r.dispatchedAt) : null;
 
   // ---- hero: the one thing the nurse needs to know now ----
   let hero: { tone: "amber" | "red" | "green" | "blue"; icon: "alert" | "check" | "clock" | "sync"; title: string; text: string; big?: string; bigLabel?: string };
-  if (r.notYetSent && r.sendError) {
+  if (cancelled) {
+    hero = { tone: "blue", icon: "check", title: "Referral cancelled", text: `${r.closedReason ?? "Cancelled by your facility"}. Everyone who was alerted at ${to} has been told to stand down.` };
+  } else if (r.notYetSent && r.sendError) {
     hero = { tone: "red", icon: "alert", title: "The server did not accept this referral", text: `${r.sendError}. Nobody at ${to} has been alerted. Phone them now, and tell your administrator.` };
   } else if (r.notYetSent) {
     hero = { tone: "amber", icon: "sync", title: "Not yet sent", text: `Saved on this phone. It sends automatically when you are back online. Nobody at ${to} has been alerted yet.` };
@@ -55,7 +66,8 @@ export function ReferralStatus({ referral: r, offline, onRetry, onBack, onOpenMo
     steps.push({ title: `${to} alerted`, tone: "wait" }, { title: "Acknowledged", tone: "wait" });
   } else {
     steps.push({ title: "Sent to the server", sub: `${clock(r.dispatchedAt)} · reference ${r.referenceCode}`, tone: "done" });
-    for (let l = 1; l <= LEVELS; l++) {
+    // A cancelled referral shows what happened, not escalation steps that will never run.
+    for (let l = 1; l <= (cancelled ? 0 : LEVELS); l++) {
       const fired = acked ? l <= Math.max(level, 1) : l <= level;
       if (acked && !fired) continue; // answered before this level was needed
       const isNext = open && l === level + 1;
@@ -66,9 +78,12 @@ export function ReferralStatus({ referral: r, offline, onRetry, onBack, onOpenMo
       });
     }
     if (open && level >= LEVELS) steps.push({ title: "Whole chain alerted again", sub: `In ${mmss(toNext)}`, tone: "wait" });
-    steps.push({ title: acked ? `Acknowledged by ${r.acknowledgedBy ?? "the receiving team"}` : "Acknowledged", sub: r.acknowledgedAt ? `${clock(r.acknowledgedAt)} · after ${ackAfter}` : undefined, tone: acked ? "done" : "wait" });
-    steps.push({ title: "Arrived", tone: arrived ? "done" : "wait" });
-    steps.push({ title: "Outcome recorded", sub: r.closedReason, tone: closed ? "done" : "wait" });
+    if (cancelled) steps.push({ title: "Cancelled by your facility", sub: r.closedReason, tone: "bad" });
+    else steps.push({ title: acked ? `Acknowledged by ${r.acknowledgedBy ?? "the receiving team"}` : "Acknowledged", sub: r.acknowledgedAt ? `${clock(r.acknowledgedAt)} · after ${ackAfter}` : undefined, tone: acked ? "done" : "wait" });
+    if (!cancelled) {
+      steps.push({ title: "Arrived", tone: arrived ? "done" : "wait" });
+      steps.push({ title: "Outcome recorded", sub: r.closedReason, tone: closed ? "done" : "wait" });
+    }
   }
 
   const progress = open && r.nextDueAt ? Math.min(1, Math.max(0, 1 - toNext / 15000)) : 0;
@@ -137,11 +152,97 @@ export function ReferralStatus({ referral: r, offline, onRetry, onBack, onOpenMo
             </button>
           )}
           <button type="button" className="rd-btn rd-btn--outline rd-block" onClick={onOpenMother}>Open {r.motherName.split(" ")[0]}'s profile</button>
+          {canManage && !closed && !arrived && onEdit && onCancel && (
+            <div className="rd-manage">
+              <button type="button" className="rd-btn rd-btn--outline" onClick={() => setPanel(panel === "edit" ? null : "edit")}><Icon name="edit" size={15} />Edit</button>
+              <button type="button" className="rd-btn rd-btn--outline rd-btn--danger-text" onClick={() => setPanel(panel === "cancel" ? null : "cancel")}><Icon name="alert" size={15} />Cancel referral</button>
+            </div>
+          )}
+          {panel === "edit" && onEdit && <EditPanel r={r} onClose={() => setPanel(null)} onSave={onEdit} />}
+          {panel === "cancel" && onCancel && <CancelPanel r={r} to={to} onClose={() => setPanel(null)} onConfirm={onCancel} />}
           {(open || r.notYetSent) && (
             <p className="rd-refcard__note"><Icon name="shield" size={13} />{r.notYetSent ? "If it is urgent, phone the facility now. Don't wait for the network." : "Timers run on the server, so this keeps escalating even if this phone goes offline."}</p>
           )}
         </div>
       </aside>
+    </div>
+  );
+}
+
+/** Edit a referral. Sent: the reason only. Still on this phone: also the destination and urgency. */
+function EditPanel({ r, onClose, onSave }: { r: ReferralDto; onClose: () => void; onSave: (patch: { reason: string; toFacilityId?: string; urgency?: ReferralDto["urgency"] }) => Promise<void> }) {
+  const [reason, setReason] = useState(r.reason);
+  const [to, setTo] = useState(r.toFacilityId);
+  const [urgency, setUrgency] = useState(r.urgency);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const unsent = !!r.notYetSent;
+  const options = facilities.filter((f) => ["HC IV", "RRH"].includes(f.level) && f.id !== r.fromFacilityId);
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!reason.trim()) return setError("Write a reason for the referral.");
+    setBusy(true); setError("");
+    try { await onSave({ reason: reason.trim(), ...(unsent ? { toFacilityId: to, urgency } : {}) }); onClose(); }
+    catch (err) { setError((err as Error).message); }
+    finally { setBusy(false); }
+  }
+  return (
+    <form className="rd-manage__panel" onSubmit={save}>
+      <h4>Edit referral</h4>
+      {unsent && (
+        <>
+          <label>Send to
+            <select value={to} onChange={(e) => setTo(e.target.value)}>{options.map((f) => <option key={f.id} value={f.id}>{f.name} ({f.level})</option>)}</select>
+          </label>
+          <label>Urgency
+            <select value={urgency} onChange={(e) => setUrgency(e.target.value as ReferralDto["urgency"])}>
+              <option value="ROUTINE">Routine</option><option value="URGENT">Urgent</option><option value="EMERGENCY">Emergency</option>
+            </select>
+          </label>
+        </>
+      )}
+      <label>Reason
+        <textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} required />
+      </label>
+      {!unsent && <p className="rd-small rd-faint">The receiving team is told it was updated. To change where she is going or how urgent it is, cancel this referral and send a new one.</p>}
+      {error && <p role="alert" className="rd-auth__error">{error}</p>}
+      <div className="rd-manage__row">
+        <button type="submit" className="rd-btn rd-btn--primary" disabled={busy}>{busy ? "Saving…" : unsent ? "Save and send" : "Save change"}</button>
+        <button type="button" className="rd-btn rd-btn--outline" onClick={onClose}>Close</button>
+      </div>
+    </form>
+  );
+}
+
+/** Cancel a referral. Says plainly who will be told. */
+function CancelPanel({ r, to, onClose, onConfirm }: { r: ReferralDto; to: string; onClose: () => void; onConfirm: (reason?: string) => Promise<void> }) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const unsent = !!r.notYetSent;
+  async function go() {
+    setBusy(true); setError("");
+    try { await onConfirm(reason.trim() || undefined); onClose(); }
+    catch (err) { setError((err as Error).message); setBusy(false); }
+  }
+  return (
+    <div className="rd-manage__panel" role="alertdialog" aria-label="Cancel referral">
+      <h4>Cancel this referral?</h4>
+      <p className="rd-small">
+        {unsent
+          ? `Nobody at ${to} has been alerted, so this simply removes it from your phone.`
+          : `Everyone who was alerted at ${to} is told to stand down. Her next of kin, if they were told, are told too. This cannot be undone.`}
+      </p>
+      {!unsent && (
+        <label>Why? (optional, kept on the record, never sent by SMS)
+          <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: she improved, sent in error" maxLength={300} />
+        </label>
+      )}
+      {error && <p role="alert" className="rd-auth__error">{error}</p>}
+      <div className="rd-manage__row">
+        <button type="button" className="rd-btn rd-btn--danger" disabled={busy} onClick={() => void go()}>{busy ? "Cancelling…" : "Yes, cancel referral"}</button>
+        <button type="button" className="rd-btn rd-btn--outline" onClick={onClose}>Keep it</button>
+      </div>
     </div>
   );
 }

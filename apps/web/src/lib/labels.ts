@@ -4,7 +4,7 @@ import type { ReferralDto } from "../api";
 export const STATE_LABEL: Record<ReferralDto["state"], string> = {
   CREATED: "Created", QUEUED: "Not yet sent", DISPATCHED: "Dispatched", DELIVERED: "Delivered",
   ESCALATING: "Escalating", ACKNOWLEDGED: "Acknowledged", ARRIVED: "Arrived", CLOSED: "Closed",
-  CLOSED_NOT_ARRIVED: "Closed, not arrived", CLOSED_UNACKNOWLEDGED: "Closed, unacknowledged",
+  CLOSED_NOT_ARRIVED: "Closed, not arrived", CLOSED_UNACKNOWLEDGED: "Closed, unacknowledged", CANCELLED: "Cancelled",
 };
 export const stateLabel = (r: ReferralDto) => (r.notYetSent ? "Not yet sent" : STATE_LABEL[r.state]);
 export const isUrgent = (u: ReferralDto["urgency"]) => u !== "ROUTINE";

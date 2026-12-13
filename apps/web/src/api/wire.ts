@@ -25,6 +25,8 @@ export interface WireApi {
   /** Empty body: the server takes the acting user from the session. */
   acknowledge(id: string): Promise<ReferralWire>;
   arrive(id: string): Promise<ReferralWire>;
+  cancelReferral(id: string, req: { reason?: string }): Promise<ReferralWire>;
+  amendReferral(id: string, req: { reason: string }): Promise<ReferralWire>;
   close(id: string, req: CloseRequest): Promise<ReferralWire>;
   saveVisit(motherId: string, req: RecordContactRequest): Promise<MotherWire>;
   listMessages(motherId: string): Promise<MessageWire[]>;
@@ -110,6 +112,8 @@ export function adaptApi(w: WireApi): Api {
       referralFromWire(await w.createReferral({ ...i, createdAt: new Date(i.createdAt).toISOString() })),
     acknowledge: async (id) => referralFromWire(await w.acknowledge(id)),
     arrive: async (id) => referralFromWire(await w.arrive(id)),
+    cancelReferral: async (id, reason) => referralFromWire(await w.cancelReferral(id, reason ? { reason } : {})),
+    amendReferral: async (id, reason) => referralFromWire(await w.amendReferral(id, { reason })),
     close: async (id, req) => referralFromWire(await w.close(id, req)),
     saveVisit: async (motherId, req) => motherFromWire(await w.saveVisit(motherId, req)),
     listMessages: (motherId) => w.listMessages(motherId),

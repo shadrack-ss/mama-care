@@ -8,6 +8,21 @@ export class ApiError extends Error {
   }
 }
 
+type ErrorBody = { error?: { code?: string; message?: string; issues?: { path?: string; message?: string }[] } | string; message?: string | string[]; code?: string };
+/** The server answers `{ error: { code, message, issues? } }`; older or framework errors use `message` at the top. Never "[object Object]". */
+export function errorMessage(data: unknown, status: number): string {
+  const e = (data && typeof data === "object" ? data : {}) as ErrorBody;
+  const inner = e.error && typeof e.error === "object" ? e.error : undefined;
+  const issues = inner?.issues?.map((i) => i.message).filter(Boolean).join("; ");
+  const top = Array.isArray(e.message) ? e.message.join(", ") : e.message;
+  const text = (inner?.message && issues && inner.message === "Request does not match the contract" ? issues : inner?.message) ?? top ?? (typeof e.error === "string" ? e.error : undefined);
+  return text && typeof text === "string" ? text : `Request failed (${status})`;
+}
+function errorCode(data: unknown): string | undefined {
+  const e = (data && typeof data === "object" ? data : {}) as ErrorBody;
+  return (e.error && typeof e.error === "object" ? e.error.code : undefined) ?? e.code;
+}
+
 /** The access token lives in this tab's session storage (gone when the tab closes), so a refresh keeps you signed in. */
 const REMEMBER = import.meta.env.VITE_REMEMBER_TAB !== "false";
 const TOKEN_KEY = "mc.token";
@@ -45,9 +60,7 @@ export function httpWireApi(baseUrl: string): WireApi {
     let data: unknown = undefined;
     try { data = text ? JSON.parse(text) : undefined; } catch { /* non-JSON error page */ }
     if (!res.ok) {
-      const e = (data ?? {}) as { message?: string | string[]; code?: string; error?: string };
-      const msg = Array.isArray(e.message) ? e.message.join(", ") : e.message ?? e.error ?? `Request failed (${res.status})`;
-      throw new ApiError(res.status, msg, e.code);
+      throw new ApiError(res.status, errorMessage(data, res.status), errorCode(data));
     }
     if (import.meta.env.DEV && route in ROUTES) assertContract(route, "response", data);
     return data as T;
@@ -73,6 +86,8 @@ export function httpWireApi(baseUrl: string): WireApi {
     acknowledge: (id) => post("POST /referrals/:id/acknowledge", `/referrals/${e(id)}/acknowledge`),
     arrive: (id) => post("POST /referrals/:id/arrive", `/referrals/${e(id)}/arrive`),
     close: (id, req) => post("POST /referrals/:id/close", `/referrals/${e(id)}/close`, req),
+    cancelReferral: (id, req) => post("POST /referrals/:id/cancel", `/referrals/${e(id)}/cancel`, req),
+    amendReferral: (id, req) => call("PUT /referrals/:id", `/referrals/${e(id)}`, req),
     saveVisit: (motherId, req) => post("POST /mothers/:id/visits", `/mothers/${e(motherId)}/visits`, req),
     listMessages: (motherId) => call("GET /mothers/:id/messages", `/mothers/${e(motherId)}/messages`),
     resetDemo: () => post("POST /admin/demo/reset", "/admin/demo/reset"),

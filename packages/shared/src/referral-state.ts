@@ -14,24 +14,27 @@ export const REFERRAL_STATES = [
   'CLOSED',
   'CLOSED_NOT_ARRIVED',
   'CLOSED_UNACKNOWLEDGED',
+  /** Withdrawn by the sending facility before the mother arrived (for example she improved, or it was made in error). */
+  'CANCELLED',
 ] as const;
 
 export type ReferralState = (typeof REFERRAL_STATES)[number];
 
 const T: Record<ReferralState, readonly ReferralState[]> = {
-  CREATED: ['QUEUED', 'DISPATCHED'],
-  QUEUED: ['DISPATCHED'],
+  CREATED: ['QUEUED', 'DISPATCHED', 'CANCELLED'],
+  QUEUED: ['DISPATCHED', 'CANCELLED'],
   // A delivery receipt can lag behind an acknowledgement or the first timer
   // (SDD 7.1: the clock counts from dispatch, not delivery), so DISPATCHED
   // may also move straight to ESCALATING or ACKNOWLEDGED.
-  DISPATCHED: ['DELIVERED', 'ESCALATING', 'ACKNOWLEDGED'],
-  DELIVERED: ['ACKNOWLEDGED', 'ESCALATING'],
-  ESCALATING: ['ESCALATING', 'ACKNOWLEDGED', 'CLOSED_UNACKNOWLEDGED'],
-  ACKNOWLEDGED: ['ARRIVED', 'CLOSED_NOT_ARRIVED'],
+  DISPATCHED: ['DELIVERED', 'ESCALATING', 'ACKNOWLEDGED', 'CANCELLED'],
+  DELIVERED: ['ACKNOWLEDGED', 'ESCALATING', 'CANCELLED'],
+  ESCALATING: ['ESCALATING', 'ACKNOWLEDGED', 'CLOSED_UNACKNOWLEDGED', 'CANCELLED'],
+  ACKNOWLEDGED: ['ARRIVED', 'CLOSED_NOT_ARRIVED', 'CANCELLED'],
   ARRIVED: ['CLOSED'],
   CLOSED: [],
   CLOSED_NOT_ARRIVED: [],
   CLOSED_UNACKNOWLEDGED: [],
+  CANCELLED: [],
 };
 
 export function canTransition(from: ReferralState, to: ReferralState): boolean {

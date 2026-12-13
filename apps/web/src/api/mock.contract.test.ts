@@ -393,3 +393,46 @@ describe("invite, temporary passphrase and first sign-in (AUTH-11, AUTH-12)", ()
     expect(() => assertContract("POST /admin/users", "response", { id: "x", name: "n", staffId: "KAM-009", facilityId: "f", facilityName: "F", roleLabel: "r", status: "INVITED", lastActiveAt: null })).toThrow();
   });
 });
+
+
+describe("edit and cancel a referral (REF-22)", () => {
+  const login = (identifier: string) => api.login({ identifier, passphrase: "mamacare-demo" });
+  async function newReferral() {
+    const s = await login("KAM-001");
+    const body = { id: uid("r", Math.floor(Math.random() * 1e6)), idemKey: `idem-${Math.random().toString(36).slice(2, 12)}`, motherId: uid("m", 13), fromFacilityId: s.session.memberships[0]!.facilityId, toFacilityId: uid("f", 2), reason: "Original reason", urgency: "URGENT" as const, createdAt: new Date().toISOString() };
+    return api.createReferral(body);
+  }
+
+  it("changes the reason while the referral is open", async () => {
+    const r = await newReferral();
+    const edit = { reason: "Raised blood pressure, no haemoglobin" };
+    assertContract("PUT /referrals/:id", "request", edit);
+    const out = await api.amendReferral(r.id, edit);
+    assertContract("PUT /referrals/:id", "response", out);
+    expect(out.reason).toBe(edit.reason);
+    expect(() => assertContract("PUT /referrals/:id", "request", { reason: "   " })).toThrow();
+  });
+
+  it("cancels it: state Cancelled, no timer, and it cannot be edited again", async () => {
+    const r = await newReferral();
+    const req = { reason: "She improved" };
+    assertContract("POST /referrals/:id/cancel", "request", req);
+    const out = await api.cancelReferral(r.id, req);
+    assertContract("POST /referrals/:id/cancel", "response", out);
+    expect(out.state).toBe("CANCELLED");
+    expect(out.level).toBeNull();
+    expect(out.nextDueAt).toBeNull();
+    expect(out.closedReason).toMatch(/Cancelled by the sending facility/);
+    expect((await api.cancelReferral(r.id, {})).state).toBe("CANCELLED"); // twice is harmless
+    await expect(api.amendReferral(r.id, { reason: "late edit" })).rejects.toThrow();
+  });
+
+  it("refuses to cancel once she has arrived", async () => {
+    const r = await newReferral();
+    await login("NAK-001");
+    await api.acknowledge(r.id);
+    await api.arrive(r.id);
+    await login("KAM-001");
+    await expect(api.cancelReferral(r.id, {})).rejects.toThrow();
+  });
+});

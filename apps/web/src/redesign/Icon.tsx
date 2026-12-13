@@ -19,6 +19,7 @@ const PATHS = {
   chart: "M3 3v18h18M7 15l4-4 3 3 5-6",
   chevron: "M9 6l6 6-6 6",
   back: "M15 6l-6 6 6 6",
+  edit: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z",
   clipboard: "M9 4h6v3H9zM8 5H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2M9 12h6M9 16h4",
 } as const;
 

@@ -79,6 +79,12 @@ export const TEMPLATES = {
     `Help request from a mother registered at ${facility}. Ref ${code}. Open Mama Care to see who.`,
   familyHelpKin: (facility: string, code: string) =>
     `Mama Care: your family member has asked for help. Please call her or take her to ${facility} now. Ref ${code}.`,
+  referralCancelled: (from: string, code: string) =>
+    `Referral ${code} from ${from} was cancelled by the sending facility. No action needed.`,
+  referralUpdated: (from: string, code: string) =>
+    `Referral ${code} from ${from} was updated. Open Mama Care to read the update.`,
+  kinCancelled: (to: string, code: string) =>
+    `Mama Care: the referral to ${to} was cancelled by the clinic. Please follow the clinic's advice. Ref ${code}.`,
   kinReferred: (to: string, code: string) =>
     `Mama Care: your family member has been referred to ${to}. Please go there to support her. Ref ${code}.`,
 } as const;

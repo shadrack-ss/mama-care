@@ -5,7 +5,8 @@ import type { HomeSummaryWire, ResultWire } from "@mama-care/shared";
 import { api, facilities, type MotherDto, type ReferralDto } from "../api";
 import type { Membership, Session } from "../api/types";
 import { isOpen, stateLabel, urgencyLabel, useNow } from "../lib/labels";
-import type { useSync } from "../state/sync";
+import { useApp } from "../state/app";
+import { discardPendingReferral, updatePendingReferral, type useSync } from "../state/sync";
 import { Icon, type IconName } from "./Icon";
 import { DeliveryForm, FlagReview, ReferralsList, SyncCentre } from "./NurseScreens";
 import { ReferForm } from "./ReferForm";
@@ -93,6 +94,7 @@ export function NurseWorkspace({ session, membership, mothers, referrals, pendin
   onSignOut: () => void;
 }) {
   const qc = useQueryClient();
+  const { key } = useApp();
   const [page, setPage] = useState<Page>({ name: "dashboard" });
   const facilityId = membership.facilityId;
   const outgoing = referrals.filter((r) => r.fromFacilityId === facilityId);
@@ -208,7 +210,16 @@ export function NurseWorkspace({ session, membership, mothers, referrals, pendin
           {page.name === "tracker" && (() => {
             const r = referrals.find((x) => x.id === page.referralId);
             return (
-              r ? <ReferralStatus referral={r} offline={offline} onRetry={() => void sync.syncNow()} onBack={() => go({ name: "referrals" })} onOpenMother={() => openMother(r.motherId)} />
+              r ? <ReferralStatus referral={r} offline={offline} onRetry={() => void sync.syncNow()} onBack={() => go({ name: "referrals" })} onOpenMother={() => openMother(r.motherId)}
+                    canManage={r.fromFacilityId === facilityId}
+                    onCancel={async (reason) => {
+                      if (r.notYetSent) { await discardPendingReferral(r.id); void qc.invalidateQueries(); go({ name: "referrals" }); }
+                      else await sync.cancelReferral(r.id, reason);
+                    }}
+                    onEdit={async (patch) => {
+                      if (r.notYetSent) { if (!key) throw new Error("Phone is locked"); await updatePendingReferral(key, r.id, patch); void qc.invalidateQueries(); await sync.syncNow(); }
+                      else await sync.amendReferral(r.id, patch.reason);
+                    }} />
                 : <Legacy onBack={() => go({ name: "referrals" })} backLabel="Referrals"><p className="rd-muted">Referral not found.</p></Legacy>
             );
           })()}

@@ -1,5 +1,5 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Sse } from '@nestjs/common';
-import type { CloseRequest, ReferralStreamEvent } from '@mama-care/shared';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Sse } from '@nestjs/common';
+import type { AmendReferralRequest, CancelReferralRequest, CloseRequest, ReferralStreamEvent } from '@mama-care/shared';
 import type { Observable } from 'rxjs';
 import { CurrentUser, type AuthUser } from '../auth/current-user';
 import { ContractBody } from '../common/zod.pipe';
@@ -35,6 +35,17 @@ export class ReferralController {
   @Get(':id')
   detail(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.referrals.detail(user, id);
+  }
+
+  @Put(':id')
+  amend(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body(new ContractBody('PUT /referrals/:id')) body: AmendReferralRequest) {
+    return this.referrals.amend(user, id, body);
+  }
+
+  @Post(':id/cancel')
+  @HttpCode(200)
+  cancel(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body(new ContractBody('POST /referrals/:id/cancel')) body: CancelReferralRequest) {
+    return this.referrals.cancel(user, id, body);
   }
 
   @Post(':id/acknowledge')
