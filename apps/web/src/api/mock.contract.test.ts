@@ -610,3 +610,17 @@ describe("clinic texts show in the mother's app (MSG-12)", () => {
     expect((await api.familyMe()).messages.some((m) => m.kind === "CLINIC")).toBe(false);
   });
 });
+
+describe("a visit opens to everything measured (APP-6)", () => {
+  it("lists plain-language details for each visit, never HIV or syphilis", async () => {
+    const r = await api.familyRequestCode({ phone: "+256 700 000 013" });
+    await api.familyVerify({ phone: "+256 700 000 013", code: r.demoCode! });
+    const v = await api.familyMe();
+    assertContract("GET /family/me", "response", v);
+    expect(v.contacts.length).toBeGreaterThan(0);
+    for (const c of v.contacts) {
+      expect(c.details!.map((d) => d.label)).toEqual(expect.arrayContaining(["Blood pressure", "Weight", "Blood count (haemoglobin)"]));
+      expect(JSON.stringify(c)).not.toMatch(/hiv|syphilis|positive/i);
+    }
+  });
+});

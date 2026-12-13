@@ -589,6 +589,8 @@ export const familyContactWire = z.object({
   followUp: z.boolean(),
   /** A short plain-language note from the clinic, for example "Low, iron tablets continued". */
   note: z.string().optional(),
+  /** Everything measured at the visit, in plain words, for the mother's own screen. Never HIV or syphilis (rule 9). */
+  details: z.array(z.object({ label: z.string(), value: z.string() })).optional(),
 });
 
 export const familyViewWire = z.object({

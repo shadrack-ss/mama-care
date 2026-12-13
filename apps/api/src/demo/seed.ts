@@ -172,7 +172,10 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ facilities: numb
 
       // ANC history: past contacts done with observations; the next one pending.
       const dates = ANC_WEEKS.map((w) => ({ week: w, at: new Date(lmp + w * 7 * DAY) }));
-      const past = dates.filter((d) => d.at.getTime() < now.getTime() - DAY);
+      // Harriet, the demo mother, comes with a fuller record: a booking visit at 8 weeks and a check at 10, then the visit at 12.
+      // Her blood count stays unchecked on all of them: that missing result is the point of the demo.
+      const early = i === 0 ? [8, 10].map((w) => ({ week: w, at: new Date(lmp + w * 7 * DAY) })) : [];
+      const past = [...early, ...dates.filter((d) => d.at.getTime() < now.getTime() - DAY)];
       const overdue = i % 7 === 3 && past.length > 1;
       let hbDone = false;
       for (const [j, d] of past.entries()) {

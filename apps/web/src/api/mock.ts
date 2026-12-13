@@ -265,6 +265,14 @@ function familyView(db: Db): FamilyViewWire {
       bp: { systolic: sys!, diastolic: dia! }, weightKg: 58 + c.contact,
       hb: Number.isNaN(hbNum) ? { value: null, status: "NOT_PERFORMED" as const } : { value: hbNum, status: "RECORDED" as const },
       followUp: Number.isNaN(hbNum), note: low ? "Low, iron tablets continued" : undefined,
+      details: [
+        { label: "Blood pressure", value: `${sys}/${dia} mmHg` },
+        { label: "Weight", value: `${58 + c.contact} kg` },
+        { label: "Blood count (haemoglobin)", value: Number.isNaN(hbNum) ? "Not checked yet. Your clinic will check it." : `${hbNum} g/dL` },
+        { label: "Blood sugar", value: "4.6 mmol/L" },
+        { label: "Protein in urine", value: "None found" },
+        { label: "Tetanus vaccine", value: `Dose ${Math.min(c.contact, 2)} given` },
+      ],
     };
   }) : [];
   const visible = mother || sharing.referral;

@@ -238,6 +238,7 @@ export class FamilyService {
               // A missing result is its own follow-up, never silence (CLAUDE.md rule 5). Ranges are
               // judged by the clinic, so out-of-range is shown through the clinic's flags, not here.
               followUp: !hb || hb.status !== 'RECORDED' || sys == null || dia == null,
+              details: visitDetails(c.observations),
             };
           })
       : [];
@@ -486,6 +487,29 @@ function hashCode(key: string, code: string): string {
  * The reason the mother reads, written by the server in plain words. The clinician's text is never
  * shown to her as is, and never reaches a next of kin at all.
  */
+/**
+ * What was measured at one visit, in plain words, for the mother's own screen. HIV and syphilis never appear (rule 9). Ranges are
+ * judged by the clinic: a result that needs attention says "your clinic will review it", never a label like "high" or "risk".
+ */
+export function visitDetails(obs: { code: string; value: unknown; resultStatus: string }[]): { label: string; value: string }[] {
+  const by = new Map(obs.map((o) => [o.code, o]));
+  const rec = (code: string) => { const o = by.get(code); return o && o.resultStatus === 'RECORDED' && o.value != null ? String(o.value) : null; };
+  const out: { label: string; value: string }[] = [];
+  const sys = rec('BP_SYSTOLIC'); const dia = rec('BP_DIASTOLIC');
+  if (sys && dia) out.push({ label: 'Blood pressure', value: `${sys}/${dia} mmHg` });
+  if (rec('WEIGHT_KG')) out.push({ label: 'Weight', value: `${rec('WEIGHT_KG')} kg` });
+  const hb = by.get('HB');
+  if (hb) out.push({ label: 'Blood count (haemoglobin)', value: rec('HB') ? `${rec('HB')} g/dL` : 'Not checked yet. Your clinic will check it.' });
+  if (rec('BLOOD_GLUCOSE')) out.push({ label: 'Blood sugar', value: `${rec('BLOOD_GLUCOSE')} mmol/L` });
+  const protein = rec('URINE_PROTEIN');
+  if (protein) out.push({ label: 'Protein in urine', value: protein === 'NEGATIVE' ? 'None found' : 'Your clinic will review this' });
+  if (rec('TETANUS_DOSE')) out.push({ label: 'Tetanus vaccine', value: `Dose ${rec('TETANUS_DOSE')} given` });
+  if (rec('IPTP_DOSE')) out.push({ label: 'Malaria prevention tablets', value: `Dose ${rec('IPTP_DOSE')} given` });
+  if (rec('FETAL_HEART_RATE')) out.push({ label: "Baby's heartbeat", value: `${rec('FETAL_HEART_RATE')} beats a minute` });
+  if (rec('FUNDAL_HEIGHT_CM')) out.push({ label: 'Womb size (measured over the tummy)', value: `${rec('FUNDAL_HEIGHT_CM')} cm` });
+  return out;
+}
+
 /** UUIDv7 ids start with their creation time in milliseconds. */
 function uuidv7Time(id: string): Date {
   const ms = parseInt(id.replace(/-/g, '').slice(0, 12), 16);

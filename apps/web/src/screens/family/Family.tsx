@@ -189,6 +189,8 @@ function MotherHome({ v, go }: { v: FamilyViewWire; go: (s: Screen) => void }) {
 
 function Visits({ v }: { v: FamilyViewWire }) {
   const rows = [...v.contacts].sort((a, b) => b.n - a.n);
+  // The latest visit opens by itself; tap any visit to see everything that was measured.
+  const [open, setOpen] = useState<number | null>(rows[0]?.n ?? null);
   return (
     <>
       {rows.length === 0 && <p className="muted">No visits yet.</p>}
@@ -197,11 +199,27 @@ function Visits({ v }: { v: FamilyViewWire }) {
         const hb = !c.hb || c.hb.status !== "RECORDED" ? "Not checked yet. Your clinic will check it." : c.note ?? (c.hb.value! >= 11 ? "Normal" : "Low");
         return (
           <article className="fcard visit" key={c.n}>
-            <div className="vhead"><strong>{when(c.at, { day: "numeric", month: "short", year: "numeric" })} · Contact {c.n}</strong>
-              <span className={`tag ${c.followUp ? "tag--medium" : "tag--ok"}`}>{c.followUp ? "Follow-up needed" : "Done"}</span></div>
-            <dl><div><dt>Blood pressure</dt><dd>{bp}</dd></div>
-              {c.weightKg !== null && <div><dt>Weight</dt><dd>{c.weightKg} kg</dd></div>}
-              <div><dt>Blood count</dt><dd>{hb}</dd></div></dl>
+            <button type="button" className="visit__head" aria-expanded={open === c.n} onClick={() => setOpen(open === c.n ? null : c.n)}>
+              <strong>{when(c.at, { day: "numeric", month: "short", year: "numeric" })} · Contact {c.n}</strong>
+              <span className={`tag ${c.followUp ? "tag--medium" : "tag--ok"}`}>{c.followUp ? "Follow-up needed" : "Done"}</span>
+              <span className="visit__chev" aria-hidden="true">{open === c.n ? "▲" : "▼"}</span>
+            </button>
+            {open !== c.n && <small className="muted">Tap to see everything from this visit</small>}
+            {open === c.n && (
+              <>
+                <dl>
+                  {c.details && c.details.length > 0
+                    ? c.details.map((d) => <div key={d.label}><dt>{d.label}</dt><dd>{d.value}</dd></div>)
+                    : <>
+                        <div><dt>Blood pressure</dt><dd>{bp}</dd></div>
+                        {c.weightKg !== null && <div><dt>Weight</dt><dd>{c.weightKg} kg</dd></div>}
+                        <div><dt>Blood count</dt><dd>{hb}</dd></div>
+                      </>}
+                </dl>
+                {c.note && <p className="visit__note"><b>From your clinic:</b> {c.note}</p>}
+                {c.followUp && <p className="visit__note">Something still needs checking. Your clinic will tell you at your next visit.</p>}
+              </>
+            )}
           </article>
         );
       })}

@@ -1424,6 +1424,17 @@ test('contract: texts from the clinic also show in the mother\'s app, and the de
 
   const first = await call('GET', '/family/me', fam);
   assertContract('GET /family/me', 'response', first.body);
+  // Her visit opens to everything measured, in plain words, and never shows HIV or syphilis.
+  // (An earlier test in this file records one more visit for her, so look at the three the seed gives her.)
+  const three = first.body.contacts.slice(0, 3);
+  assert.ok(first.body.contacts.length >= 3 && three.map((c) => c.n).join() === '1,2,3', 'the demo mother arrives with three visits on her record');
+  assert.ok(three.every((c) => c.followUp && c.details.length >= 4), 'her blood count is still unchecked on each, which is the demo');
+  const visit = first.body.contacts[0]; // the booking visit: everything is measured at it
+  const labels = visit.details.map((d) => d.label);
+  for (const l of ['Blood pressure', 'Weight', 'Blood count (haemoglobin)', 'Blood sugar', 'Protein in urine', 'Tetanus vaccine']) assert.ok(labels.includes(l), `visit shows ${l}`);
+  assert.match(visit.details.find((d) => d.label === 'Blood pressure').value, /^\d+\/\d+ mmHg$/);
+  assert.match(visit.details.find((d) => d.label === 'Blood count (haemoglobin)').value, /Not checked yet/);
+  assert.ok(!JSON.stringify(first.body.contacts).match(/hiv|syphilis|positive/i), 'sensitive results never reach the family view');
   const seeded = first.body.messages.filter((m) => m.kind === 'CLINIC');
   assert.ok(seeded.length >= 3, 'the demo mother has the clinic texts she was sent');
   assert.ok(!first.body.messages.some((m) => /sign-in code|\d{6}/.test(m.text)), 'a sign-in code never shows in the app');

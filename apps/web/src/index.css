@@ -345,3 +345,10 @@ fieldset { border: 0; padding: 0; margin: 0; }
 .flag-btn { width: 100%; text-align: left; border: 0; cursor: pointer; }
 
 .level-main .notify { margin: 6px 0 0; min-height: 34px; font-size: 12px; max-width: 100%; }
+
+/* My visits: each visit opens to show everything measured */
+.visit__head { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: 100%; cursor: pointer; flex-wrap: wrap; }
+.visit__head strong { flex: 1; min-width: 0; } .visit__chev { color: #5d6d7e; font-size: 12px; }
+.visit__head:focus-visible { outline: 2px solid #2563eb; outline-offset: 4px; border-radius: 8px; }
+.visit__note { margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; background: #eef4fb; font-size: 14px; }
+.visit > small { display: block; margin-top: 6px; }
