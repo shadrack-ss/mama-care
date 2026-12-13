@@ -24,16 +24,18 @@ const KAM = uid("f", 1), NAK = uid("f", 2), KIS = uid("f", 3), MUK = uid("f", 4)
 const ACCOUNTS: Record<string, SessionWire> = {
   "KAM-001": { user: { id: "u-kam-001", staffId: "KAM-001", name: "Prossy Namugga" }, memberships: [{ facilityId: KAM, facilityName: "Kamwokya HC III", role: "NURSING" }] },
   "NAK-001": { user: { id: "u-nak-001", staffId: "NAK-001", name: "Dr. Okello" }, memberships: [{ facilityId: NAK, facilityName: "Nakasero HC IV", role: "CLINICAL" }] },
+  "MUK-001": { user: { id: "u-muk-001", staffId: "MUK-001", name: "Dr. Ssali" }, memberships: [{ facilityId: MUK, facilityName: "Mukono HC IV", role: "CLINICAL" }] },
+  "MBA-001": { user: { id: "u-mba-001", staffId: "MBA-001", name: "Dr. Tumusiime" }, memberships: [{ facilityId: MBA, facilityName: "Mbarara RRH", role: "CLINICAL" }] },
   "ADM-001": { user: { id: "u-adm-001", staffId: "ADM-001", name: "Facility administrator" }, memberships: [
     { facilityId: KAM, facilityName: "Kamwokya HC III", role: "ADMIN" },
     { facilityId: NAK, facilityName: "Nakasero HC IV", role: "ADMIN" },
   ] },
 };
-const PHONES: Record<string, string> = { "+256700100001": "KAM-001", "+256700100002": "NAK-001", "+256700100009": "ADM-001" };
+const PHONES: Record<string, string> = { "+256700100001": "KAM-001", "+256700100002": "NAK-001", "+256700100006": "MUK-001", "+256700100007": "MBA-001", "+256700100009": "ADM-001" };
 
 interface StoredReferral {
   id: string; motherId: string; fromFacilityId: string; toFacilityId: string; reason: string;
-  urgency: ReferralWire["urgency"]; referenceCode: string; dispatchedAt: number; idemKey: string;
+  urgency: ReferralWire["urgency"]; referenceCode: string; dispatchedAt: number; idemKey: string; reportBy?: string;
   /** Snapshot taken when the referral was created, so the list and payload never need the sender's mothers (facility scoping). */
   motherName: string; motherAge: number; payload: ReferralPayloadWire;
   /** Chain in force when it was accepted: running referrals keep the version they started with. */
@@ -202,6 +204,7 @@ function view(r: StoredReferral): ReferralWire {
     reason: r.reason, urgency: r.urgency, referenceCode: r.referenceCode, dispatchedAt: iso(r.dispatchedAt),
     acknowledgedAt: r.acknowledgedAt ? iso(r.acknowledgedAt) : undefined, acknowledgedBy: r.acknowledgedBy,
     closedReason: r.closedReason,
+    ...(r.reportBy ? { reportBy: r.reportBy } : {}),
   };
   if (r.stage !== "OPEN") {
     const state = r.stage === "ACKNOWLEDGED" ? "ACKNOWLEDGED" : r.stage === "ARRIVED" ? "ARRIVED" : r.closedState ?? "CLOSED";
@@ -349,7 +352,7 @@ export const mockWireApi: WireApi = {
     // T0 is when the server accepts it, not when the clinician created it (SDD 7.1).
     const r: StoredReferral = {
       id: input.id, idemKey: input.idemKey, motherId: input.motherId, fromFacilityId: input.fromFacilityId,
-      toFacilityId: input.toFacilityId, reason: input.reason, urgency: input.urgency, referenceCode: code(),
+      toFacilityId: input.toFacilityId, reason: input.reason, urgency: input.urgency, reportBy: input.reportBy, referenceCode: code(),
       dispatchedAt: clock(), stage: "OPEN",
       motherName: db.mothers.find((m) => m.id === input.motherId)?.name ?? "Mother", motherAge: db.mothers.find((m) => m.id === input.motherId)?.age ?? 0,
       payload: buildPayload(motherView(db, db.mothers.find((m) => m.id === input.motherId)!), input.reason, currentUser, clock()),

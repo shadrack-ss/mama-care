@@ -3,7 +3,7 @@ import { useState } from "react";
 import { uuidv7 } from "uuidv7";
 import { facilities, type FlagDetailWire, type MotherDto, type RecordDeliveryRequest, type ReferralDto } from "../api";
 import { notificationsSupported } from "../components/Alerts";
-import { isOpen, stateLabel, urgencyLabel, useNow } from "../lib/labels";
+import { dayLabel, didNotArrive, isOpen, stateLabel, urgencyLabel, useNow } from "../lib/labels";
 import { META, db } from "../lib/storage/db";
 import { storageEstimate } from "../lib/storage/persist";
 import { useApp } from "../state/app";
@@ -131,23 +131,25 @@ export function DeliveryForm({ mother: m, defaultPlace, offline, onBack, onSave 
 // ============================== Referrals list ==============================
 
 /** All referrals for the nurse: the ones she sent (default) and any her facility receives. */
-export function ReferralsList({ referrals, facilityId, onOpen, onArrive, onClose }: {
-  referrals: ReferralDto[]; facilityId: string; onOpen: (id: string) => void;
+export function ReferralsList({ referrals, facilityId, preferIncoming, onOpen, onArrive, onClose }: {
+  referrals: ReferralDto[]; facilityId: string; preferIncoming?: boolean; onOpen: (id: string) => void;
   onArrive: (id: string) => Promise<void>; onClose: (id: string, result: string) => Promise<void>;
 }) {
   const now = useNow(500);
   const sent = referrals.filter((r) => r.fromFacilityId === facilityId);
   const incoming = referrals.filter((r) => r.toFacilityId === facilityId && !r.notYetSent);
-  const [tab, setTab] = useState<"sent" | "in">(sent.length || !incoming.length ? "sent" : "in");
+  const [tab, setTab] = useState<"sent" | "in">(preferIncoming ? "in" : sent.length || !incoming.length ? "sent" : "in");
   const rows = (tab === "sent" ? sent : incoming).sort((a, b) => Number(isOpen(b) || !!b.notYetSent) - Number(isOpen(a) || !!a.notYetSent) || b.dispatchedAt - a.dispatchedAt);
   const waiting = sent.filter((r) => isOpen(r)).length;
   const unsent = sent.filter((r) => r.notYetSent).length;
   const answered = sent.filter((r) => !!r.acknowledgedAt).length;
+  const missed = sent.filter(didNotArrive).length;
 
   const chip = (r: ReferralDto) => {
     if (r.notYetSent) return <span className={`rd-chip ${r.sendError ? "rd-chip--red" : "rd-chip--amber"}`}>{r.sendError ? "Not accepted" : "Not yet sent"}</span>;
+    if (didNotArrive(r)) return <span className="rd-chip rd-chip--red">Did not arrive · due {dayLabel(r.reportBy!)}</span>;
     if (isOpen(r)) return <span className="rd-chip rd-chip--red"><i className="rd-dot" />Level {r.level ?? 1} · next {mmss((r.nextDueAt ?? now) - now)}</span>;
-    if (r.state === "ACKNOWLEDGED") return <span className="rd-chip rd-chip--green">Acknowledged</span>;
+    if (r.state === "ACKNOWLEDGED") return <span className="rd-chip rd-chip--green">Acknowledged{r.reportBy ? ` · by ${dayLabel(r.reportBy)}` : ""}</span>;
     if (r.state === "ARRIVED") return <span className="rd-chip rd-chip--green">Arrived</span>;
     return <span className="rd-chip rd-chip--grey">{stateLabel(r)}</span>;
   };
@@ -155,7 +157,7 @@ export function ReferralsList({ referrals, facilityId, onOpen, onArrive, onClose
   return (
     <div className="rd-page">
       <div className="rd-stats rd-stats--3">
-        <div className={`rd-stat ${waiting ? "rd-stat--red" : ""}`}><span className="rd-stat__label"><span className="rd-stat__icon"><Icon name="alert" size={16} /></span>Waiting for an answer</span><span className="rd-stat__value">{waiting}</span><span className="rd-stat__hint">Escalating now</span></div>
+        <div className={`rd-stat ${waiting ? "rd-stat--red" : ""}`}><span className="rd-stat__label"><span className="rd-stat__icon"><Icon name="alert" size={16} /></span>Waiting for an answer</span><span className="rd-stat__value">{waiting}</span><span className="rd-stat__hint">{missed ? `Escalating now · ${missed} did not arrive` : "Escalating now"}</span></div>
         <div className={`rd-stat ${unsent ? "rd-stat--amber" : ""}`}><span className="rd-stat__label"><span className="rd-stat__icon"><Icon name="sync" size={16} /></span>Not yet sent</span><span className="rd-stat__value">{unsent}</span><span className="rd-stat__hint">Saved on this phone</span></div>
         <div className="rd-stat"><span className="rd-stat__label"><span className="rd-stat__icon"><Icon name="check" size={16} /></span>Answered</span><span className="rd-stat__value">{answered}</span><span className="rd-stat__hint">Acknowledged by the hospital</span></div>
       </div>
@@ -174,7 +176,7 @@ export function ReferralsList({ referrals, facilityId, onOpen, onArrive, onClose
             <thead><tr><th>Mother</th><th>Reason</th><th>{tab === "sent" ? "To" : "From"}</th><th>Sent</th><th>Status</th><th className="rd-right">Action</th></tr></thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.id} onClick={() => onOpen(r.id)} className={isOpen(r) ? "rd-row--hot" : ""}>
+                <tr key={r.id} onClick={() => onOpen(r.id)} className={isOpen(r) || didNotArrive(r) ? "rd-row--hot" : ""}>
                   <td><div className="rd-person"><strong>{r.motherName}</strong><small>{urgencyLabel(r.urgency)}{r.notYetSent ? "" : ` · ${r.referenceCode}`}</small></div></td>
                   <td className="rd-clip">{r.reason}</td>
                   <td>{facilityName(tab === "sent" ? r.toFacilityId : r.fromFacilityId)}</td>

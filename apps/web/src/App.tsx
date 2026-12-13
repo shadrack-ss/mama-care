@@ -11,8 +11,8 @@ import { uid } from "./api/ids";
 import { uuidv7 } from "uuidv7";
 import { ancContactHistory } from "./api/seed";
 import { pregnancySmsSchedule, smsMessages } from "./data";
-import { AdminConsole } from "./screens/admin/Admin";
-import { ChooseFacility, NotificationPrompt } from "./screens/Access";
+import { AdminWorkspace } from "./redesign/AdminWorkspace";
+import { AlertsPrompt, ChooseFacilityScreen, UnlockScreen } from "./redesign/AccessScreens";
 import { DeliveryRecord } from "./screens/Delivery";
 import { FlagDetail } from "./screens/Flag";
 import { Home } from "./screens/Home";
@@ -22,7 +22,6 @@ import { AncForm, FlagList } from "./screens/Anc";
 import { CreateReferral, ReferralDetail, ReferralsScreen, Tracker } from "./screens/Referrals";
 import { Settings } from "./screens/Settings";
 import { FamilyApp, type FamilySession } from "./screens/family/Family";
-import { Unlock } from "./screens/SignIn";
 import { useApp } from "./state/app";
 import { loadPendingReferrals, useSync } from "./state/sync";
 import { db } from "./lib/storage/db";
@@ -297,7 +296,7 @@ function App() {
   useEffect(() => { setScreen("home"); }, [session?.user.id, role, membership?.facilityId]);
   // Offer referral alerts once to staff who receive referrals (Figma E6).
   useEffect(() => {
-    if (!signedIn || role === "NURSING" || typeof Notification === "undefined" || Notification.permission !== "default") return;
+    if (!signedIn || role !== "CLINICAL" || typeof Notification === "undefined" || Notification.permission !== "default") return;
     void db.meta.get("notifPromptDone").then((r) => setNotifDone(!!r));
   }, [signedIn, role]);
 
@@ -315,12 +314,13 @@ function App() {
       : <StaffSignIn onFamily={() => setEntry("family")} onHome={() => setEntry("landing")} />;
   }
   if (mustChange) return <SetPassphrase />; // a temporary passphrase opens only this step (the server enforces it too)
-  if (locked || !key) return <div className="app"><main className="main main--signin"><Unlock /></main></div>;
-  if (needsFacility) return <div className="app"><main className="main main--signin"><ChooseFacility /></main></div>;
-  if (!notifDone) return <div className="app"><main className="main main--signin"><NotificationPrompt onDone={() => { void db.meta.put({ key: "notifPromptDone", value: true }); setNotifDone(true); }} /></main></div>;
-  if (role === "ADMIN") return <AdminConsole />;
+  if (locked || !key) return <UnlockScreen />;
+  // An administrator at every facility has nothing to choose between: the console covers them all.
+  if (needsFacility && !session.memberships.every((m) => m.role === "ADMIN")) return <ChooseFacilityScreen />;
+  if (!notifDone) return <AlertsPrompt onDone={() => { void db.meta.put({ key: "notifPromptDone", value: true }); setNotifDone(true); }} />;
+  if (role === "ADMIN") return <AdminWorkspace />;
   // Redesigned nurse workspace (web/redesign). The receiving desk keeps the screens below for now.
-  if (role === "NURSING") {
+  if (role === "NURSING" || role === "CLINICAL") {
     return <NurseWorkspace session={session} membership={membership} mothers={mothers} referrals={referrals} pending={pending}
       summary={homeQ.data} offline={offline} sync={sync} onSignOut={signOut} />;
   }

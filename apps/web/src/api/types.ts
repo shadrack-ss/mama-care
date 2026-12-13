@@ -54,6 +54,8 @@ export type ReferralDetailDto = ReferralDto & { payload: ReferralDetailWire["pay
 export interface CreateReferralInput {
   id: string; idemKey: string; motherId: string; fromFacilityId: string; toFacilityId: string;
   reason: string; urgency: Urgency; createdAt: number;
+  /** YYYY-MM-DD she should report by (routine referrals). */
+  reportBy?: string;
 }
 
 export interface Api {

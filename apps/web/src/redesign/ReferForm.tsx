@@ -24,7 +24,7 @@ function weeksOf(m: MotherDto): number | null {
  */
 export function ReferForm({ mother: m, fromFacilityId, offline, onCancel, onSend }: {
   mother: MotherDto; fromFacilityId: string; offline: boolean; onCancel: () => void;
-  onSend: (f: { urgency: Urgency; toFacilityId: string; reason: string }) => Promise<void>;
+  onSend: (f: { urgency: Urgency; toFacilityId: string; reason: string; reportBy?: string }) => Promise<void>;
 }) {
   const receiving = facilities.filter((f) => ["HC IV", "RRH"].includes(f.level) && f.id !== fromFacilityId);
   const hbOpen = m.flags.some((f) => f.ruleCode === "MISSING_HB" || f.ruleCode.startsWith("HB") || f.ruleCode.includes("ANAEMIA"));
@@ -36,6 +36,8 @@ export function ReferForm({ mother: m, fromFacilityId, offline, onCancel, onSend
   const [toFacilityId, setTo] = useState(receiving[0]?.id ?? "");
   const [picked, setPicked] = useState<string[]>(fromFlags);
   const [detail, setDetail] = useState("");
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Kampala" });
+  const [reportBy, setReportBy] = useState(() => new Date(Date.now() + 7 * 86400_000).toLocaleDateString("en-CA", { timeZone: "Africa/Kampala" }));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const reason = [...picked, detail.trim()].filter(Boolean).join(" · ");
@@ -54,8 +56,9 @@ export function ReferForm({ mother: m, fromFacilityId, offline, onCancel, onSend
   async function submit() {
     if (!to) return setError("Choose the receiving facility.");
     if (!reason) return setError("Choose or write the reason for referral.");
+    if (urgency === "ROUTINE" && (!reportBy || reportBy < today)) return setError("Choose the date she should report by (today or later).");
     setError(""); setBusy(true);
-    try { await onSend({ urgency, toFacilityId, reason }); }
+    try { await onSend({ urgency, toFacilityId, reason, reportBy: urgency === "ROUTINE" ? reportBy : undefined }); }
     catch (e) { setError((e as Error).message); setBusy(false); }
   }
 
@@ -89,6 +92,14 @@ export function ReferForm({ mother: m, fromFacilityId, offline, onCancel, onSend
               <span><strong>Routine</strong><small>A planned transfer that is not an emergency.</small></span>
             </button>
           </div>
+          {urgency === "ROUTINE" && (
+            <div className="rd-card__body rd-reportby">
+              <label className="rd-field"><span className="rd-label">She should report by</span>
+                <input type="date" value={reportBy} min={today} onChange={(e) => setReportBy(e.target.value)} />
+              </label>
+              <p className="rd-hint">If {to?.name ?? "the hospital"} has not recorded her arrival by this date, the referral turns red as <b>Did not arrive</b> on your referrals list so you can follow her up.</p>
+            </div>
+          )}
         </section>
 
         <section className="rd-card">

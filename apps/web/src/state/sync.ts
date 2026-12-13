@@ -116,7 +116,7 @@ export async function loadPendingReferrals(key: DataKey): Promise<ReferralDto[]>
     const v = await decryptRecord<CreateReferralInput>(key, r);
     out.push({
       id: v.id, motherId: v.motherId, motherName: "Mother", motherAge: 0, fromFacilityId: v.fromFacilityId, toFacilityId: v.toFacilityId,
-      reason: v.reason, urgency: v.urgency, state: "QUEUED", referenceCode: "------",
+      reason: v.reason, urgency: v.urgency, reportBy: v.reportBy, state: "QUEUED", referenceCode: "------",
       dispatchedAt: v.createdAt, level: null, cycle: 0, nextDueAt: null, notYetSent: true, sendError: r.lastError,
     });
   }

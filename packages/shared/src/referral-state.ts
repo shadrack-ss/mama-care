@@ -26,8 +26,9 @@ const T: Record<ReferralState, readonly ReferralState[]> = {
   // A delivery receipt can lag behind an acknowledgement or the first timer
   // (SDD 7.1: the clock counts from dispatch, not delivery), so DISPATCHED
   // may also move straight to ESCALATING or ACKNOWLEDGED.
-  DISPATCHED: ['DELIVERED', 'ESCALATING', 'ACKNOWLEDGED', 'CANCELLED'],
-  DELIVERED: ['ACKNOWLEDGED', 'ESCALATING', 'CANCELLED'],
+  // An unanswered referral may be closed in its first seconds too (for example, she came back). The sender can also cancel before arrival.
+  DISPATCHED: ['DELIVERED', 'ESCALATING', 'ACKNOWLEDGED', 'CLOSED_UNACKNOWLEDGED', 'CANCELLED'],
+  DELIVERED: ['ACKNOWLEDGED', 'ESCALATING', 'CLOSED_UNACKNOWLEDGED', 'CANCELLED'],
   ESCALATING: ['ESCALATING', 'ACKNOWLEDGED', 'CLOSED_UNACKNOWLEDGED', 'CANCELLED'],
   ACKNOWLEDGED: ['ARRIVED', 'CLOSED_NOT_ARRIVED', 'CANCELLED'],
   ARRIVED: ['CLOSED'],

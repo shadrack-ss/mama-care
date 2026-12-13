@@ -91,6 +91,7 @@ export class ReferralService {
       ...(r.acknowledgedAt ? { acknowledgedAt: r.acknowledgedAt.toISOString() } : {}),
       ...(r.acknowledgedBy ? { acknowledgedBy: names.get(r.acknowledgedBy) ?? 'Unknown user' } : {}),
       ...(r.closureReason ? { closedReason: r.closureReason } : {}),
+      ...(r.reportBy ? { reportBy: r.reportBy.toISOString().slice(0, 10) } : {}),
       level: running ? fired?.level ?? 1 : null,
       cycle: fired?.cycle ?? (running ? 1 : 0),
       nextDueAt: running && pending ? pending.dueAt.toISOString() : null,
@@ -228,6 +229,7 @@ export class ReferralService {
           toFacilityId: req.toFacilityId,
           urgency: req.urgency,
           reason: req.reason,
+          reportBy: req.reportBy ? new Date(`${req.reportBy}T00:00:00Z`) : null,
           createdBy: user.id,
           chain: chain as unknown as object,
           state: 'DISPATCHED',
@@ -333,8 +335,9 @@ export class ReferralService {
     const r = await this.one(id);
     const receiver = hasRole(user, r.toFacilityId, CARE_ROLES);
     const sender = hasRole(user, r.fromFacilityId, CARE_ROLES);
-    // The sender may close a referral nobody acknowledged; everything else is the receiving facility's call.
-    if (!receiver && !(sender && req.outcome === 'CLOSED_UNACKNOWLEDGED')) {
+    // The sender may close a referral nobody acknowledged, or one she never arrived for (for example
+    // she came back to the sending clinic instead). Arrival and outcome are the receiving facility's call.
+    if (!receiver && !(sender && (req.outcome === 'CLOSED_UNACKNOWLEDGED' || req.outcome === 'CLOSED_NOT_ARRIVED'))) {
       throw new ForbiddenException('Only the receiving facility can close this referral');
     }
     const reason = [req.result, req.note].filter(Boolean).join(' · ') || req.outcome;

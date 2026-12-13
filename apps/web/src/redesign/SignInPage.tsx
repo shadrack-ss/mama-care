@@ -10,7 +10,8 @@ const DEMO_PASSPHRASE = "mamacare-demo";
 const DEMO = [
   { id: "KAM-001", name: "Prossy", role: "Nurse", place: "Kamwokya HC III" },
   { id: "NAK-001", name: "Dr. Okello", role: "Hospital doctor", place: "Nakasero HC IV" },
-  { id: "ADM-001", name: "Admin", role: "Facility admin", place: "Two facilities" },
+  { id: "MUK-001", name: "Dr. Ssali", role: "Hospital doctor", place: "Mukono HC IV" },
+  { id: "ADM-001", name: "Admin", role: "Facility admin", place: "All facilities" },
 ] as const;
 
 /**
@@ -112,8 +113,8 @@ export function StaffSignIn({ onFamily, onHome }: { onFamily: () => void; onHome
 
 /** The two demo people the pitch uses; any other demo account is found by search. */
 const FEATURED = [
-  { phone: "+256700000013", name: "Nakato Harriet", role: "MOTHER" as const, label: "Mother · 15 weeks" },
-  { phone: "+256780000013", name: "Moses Nakato", role: "KIN" as const, label: "Her husband" },
+  { phone: "+256700000013", name: "Nakato Harriet", short: "Harriet", role: "MOTHER" as const, label: "Mother · 15 weeks" },
+  { phone: "+256780000013", name: "Moses Nakato", short: "Moses", role: "KIN" as const, label: "Her husband" },
 ];
 
 /** Family access: phone number, then a 6-digit SMS code. No passphrase. */
@@ -153,67 +154,61 @@ export function FamilySignInPage({ onSignedIn, onStaff, onHome }: {
   }
 
   return (
-    <AuthLayout onHome={onHome}>
-      <span className="rd-auth__badge"><Icon name="heart" size={14} />Family access</span>
-      <h1>{sent ? "Enter your code" : "Hello, welcome"}</h1>
-      <p className="rd-auth__sub">{sent ? `We sent a 6-digit code to ${phone}.` : "For mothers and their next of kin. Sign in with your phone number."}</p>
+    <div className="rd rd-fam-auth">
+      <button type="button" className="rd-fam-auth__home" onClick={onHome}><Icon name="back" size={15} />Home</button>
+      <main className="rd-fam-auth__card">
+        <img src="/logo-mark.svg" alt="Mama Care" className="rd-fam-auth__logo" />
+        <h1>{sent ? "Enter your code" : "Hello, mama"}</h1>
+        <p className="rd-fam-auth__sub">{sent ? `Sent to ${phone}` : "Sign in with your phone."}</p>
 
-      {!sent ? (
-        <form className="rd-auth__fields" onSubmit={(e) => { e.preventDefault(); void request(phone, "form"); }}>
-          <label>Phone number
-            <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+256 7•• ••• •••" autoComplete="tel" required />
-          </label>
-          {error && <p role="alert" className="rd-auth__error"><Icon name="alert" size={16} />{error}</p>}
-          <button type="submit" className="rd-btn rd-btn--primary rd-btn--lg" disabled={!!busy}>{busy === "form" ? "Sending…" : "Send code"}</button>
-          <p className="rd-auth__hint">No passphrase to remember. You only see your own pregnancy, or the mother who named you as next of kin.</p>
-        </form>
-      ) : (
-        <form className="rd-auth__fields" onSubmit={(e) => { e.preventDefault(); void verify(phone, code, "form"); }}>
-          {sent.demoCode && (
-            <div className="rd-auth__sms" aria-label="Demo SMS">
-              <small>Demo SMS · no SMS gateway in the prototype</small>
-              Mama Care sign-in code: <b>{sent.demoCode}</b>
+        {!sent ? (
+          <form className="rd-auth__fields" onSubmit={(e) => { e.preventDefault(); void request(phone, "form"); }}>
+            <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+256 7•• ••• •••" autoComplete="tel" aria-label="Phone number" required />
+            {error && <p role="alert" className="rd-auth__error"><Icon name="alert" size={16} />{error}</p>}
+            <button type="submit" className="rd-btn rd-btn--primary rd-btn--lg" disabled={!!busy}>{busy === "form" ? "Sending…" : "Send code"}</button>
+          </form>
+        ) : (
+          <form className="rd-auth__fields" onSubmit={(e) => { e.preventDefault(); void verify(phone, code, "form"); }}>
+            {sent.demoCode && <div className="rd-auth__sms" aria-label="Demo SMS"><small>Demo SMS</small>Your code: <b>{sent.demoCode}</b></div>}
+            <input className="rd-auth__code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} aria-label="6-digit code" placeholder="••••••" autoFocus required />
+            {error && <p role="alert" className="rd-auth__error"><Icon name="alert" size={16} />{error}</p>}
+            <button type="submit" className="rd-btn rd-btn--primary rd-btn--lg" disabled={!!busy || code.length !== 6}>{busy === "form" ? "Signing in…" : "Sign in"}</button>
+            <button type="button" className="rd-btn rd-btn--ghost" onClick={() => { setSent(null); setCode(""); setError(""); }}>Change number</button>
+          </form>
+        )}
+
+        {DEMO_LOGIN && !sent && (
+          <div className="rd-fam-auth__demo">
+            <small>Try the demo</small>
+            <div className="rd-fam-auth__people">
+              {FEATURED.map((d) => (
+                <button key={d.phone} type="button" disabled={!!busy} onClick={() => void demo(d.phone)}>
+                  <span className="rd-avatar">{d.name.split(" ").map((n) => n[0]).join("")}</span>
+                  <span><strong>{busy === d.phone ? "Opening…" : d.short}</strong><small>{d.role === "MOTHER" ? "Mother" : "Husband"}</small></span>
+                </button>
+              ))}
             </div>
-          )}
-          <label>6-digit code
-            <input className="rd-auth__code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} autoFocus required />
-          </label>
-          {error && <p role="alert" className="rd-auth__error"><Icon name="alert" size={16} />{error}</p>}
-          <button type="submit" className="rd-btn rd-btn--primary rd-btn--lg" disabled={!!busy || code.length !== 6}>{busy === "form" ? "Signing in…" : "Sign in"}</button>
-          <button type="button" className="rd-btn rd-btn--ghost" onClick={() => { setSent(null); setCode(""); setError(""); }}>Use a different number</button>
-        </form>
-      )}
-
-      {DEMO_LOGIN && !sent && (
-        <div className="rd-auth__demo">
-          <div className="rd-auth__divider"><span>Or try a demo account</span></div>
-          <div className="rd-auth__demo-grid rd-auth__demo-grid--2">
-            {FEATURED.map((d) => (
-              <button key={d.phone} type="button" disabled={!!busy} onClick={() => void demo(d.phone)}>
-                <span className="rd-avatar">{d.name.split(" ").map((n) => n[0]).join("")}</span>
-                <span><strong>{busy === d.phone ? "Signing in…" : d.name}</strong><small>{d.label}</small></span>
-              </button>
-            ))}
+            <details className="rd-fam-auth__more">
+              <summary>Someone else</summary>
+              <input type="search" value={who} onChange={(e) => setWho(e.target.value)} placeholder="Name or phone" aria-label="Find a demo account" autoComplete="off" />
+              {matches.length > 0 && (
+                <div className="rd-auth__matches">
+                  {matches.map((a) => (
+                    <button key={`${a.role}-${a.phone}`} type="button" disabled={!!busy} onClick={() => void demo(a.phone)}>
+                      <span><strong>{a.name}</strong><small>{a.relation}</small></span>
+                      <span className={`rd-chip ${a.role === "MOTHER" ? "" : "rd-chip--grey"}`}>{a.role === "MOTHER" ? "Mother" : "Family"}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </details>
           </div>
-          <div className="rd-auth__find">
-            <input type="search" value={who} onChange={(e) => setWho(e.target.value)} placeholder="Find another demo mother or next of kin" aria-label="Find a demo account" autoComplete="off" />
-            {matches.length > 0 && (
-              <div className="rd-auth__matches">
-                {matches.map((a) => (
-                  <button key={`${a.role}-${a.phone}`} type="button" disabled={!!busy} onClick={() => void demo(a.phone)}>
-                    <span><strong>{a.name}</strong><small>{a.relation}</small></span>
-                    <span className={`rd-chip ${a.role === "MOTHER" ? "" : "rd-chip--grey"}`}>{a.role === "MOTHER" ? "Mother" : "Next of kin"}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      <button type="button" className="rd-auth__switch" onClick={onStaff}>
-        <Icon name="hospital" size={16} /><span>Health worker? <b>Staff sign in</b></span><Icon name="chevron" size={15} />
-      </button>
-    </AuthLayout>
+        )}
+      </main>
+      <footer className="rd-fam-auth__foot">
+        <button type="button" onClick={onStaff}>Health worker? <b>Staff sign in</b></button>
+        <span>Demo with synthetic data only</span>
+      </footer>
+    </div>
   );
 }

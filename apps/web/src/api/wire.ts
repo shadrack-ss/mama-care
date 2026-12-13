@@ -21,7 +21,7 @@ export interface WireApi {
   getReferral(id: string): Promise<ReferralDetailWire>;
   createReferral(req: {
     id: string; idemKey: string; motherId: string; fromFacilityId: string; toFacilityId: string;
-    reason: string; urgency: ReferralWire["urgency"]; createdAt: string;
+    reason: string; urgency: ReferralWire["urgency"]; createdAt: string; reportBy?: string;
   }): Promise<ReferralWire>;
   /** Empty body: the server takes the acting user from the session. */
   acknowledge(id: string): Promise<ReferralWire>;
