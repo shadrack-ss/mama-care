@@ -6,12 +6,9 @@ import { Icon } from "./Icon";
  */
 export function Landing({ onStaff, onFamily }: { onStaff: () => void; onFamily: () => void }) {
   const steps: [string, string][] = [
-    ["Register", "The nurse registers the mother, and her family, in a few minutes. Duplicates are checked first."],
-    ["Follow", "Every antenatal visit is recorded. A missing test is flagged, never forgotten."],
-    ["Remind", "Visit reminders and short texts reach the mother and, with her agreement, her family."],
-    ["Refer", "One tap sends her to the hospital, online or offline. The alert climbs every 15 seconds until someone answers."],
-    ["Her own app", "She sees her visits, her messages and what her family may see."],
-    ["Community", "Mothers ask questions. Other mothers, nurses and doctors answer."],
+    ["Record", "Nurses register each mother and record every antenatal visit. Missing tests are flagged."],
+    ["Connect", "Mothers and their families get reminders, messages and their own app."],
+    ["Refer", "When she needs a hospital, one tap refers her. The alert climbs every 15 seconds until someone answers."],
   ];
 
   return (
@@ -32,11 +29,11 @@ export function Landing({ onStaff, onFamily }: { onStaff: () => void; onFamily: 
       <main className="rd-hero">
         <div className="rd-l-wrap">
           <div>
-            <h1>Care for every mother, from her first visit to the day she delivers.</h1>
+            <h1>Every mother's care, connected from the clinic to the hospital.</h1>
             <p className="rd-lead">
-              MamaCare helps clinics register mothers, follow every antenatal visit and remind them to come. Mothers have
-              their own app, and a community to ask questions. When a mother needs a hospital, one tap refers her and the
-              alert keeps climbing until someone answers.
+              MamaCare helps health centres and hospitals care for mothers together. Nurses record every antenatal visit,
+              mothers and their families stay informed, and when a mother needs a hospital the right people are alerted
+              until someone answers.
             </p>
             <div className="rd-hero__cta">
               <button type="button" className="rd-btn rd-btn--primary rd-btn--lg" onClick={onStaff}>Staff sign in</button>
@@ -44,10 +41,9 @@ export function Landing({ onStaff, onFamily }: { onStaff: () => void; onFamily: 
             </div>
           </div>
 
-          <div className="rd-preview" aria-label="Example of an emergency referral escalating">
-            <small className="rd-preview__cap">When it cannot wait</small>
+          <div className="rd-preview" aria-label="Example of a referral escalating">
             <div className="rd-preview__head">
-              <div><strong>Emergency referral · Urgent</strong><div className="rd-muted" style={{ fontSize: 13 }}>Kamwokya HC III → Nakasero HC IV</div></div>
+              <div><strong>Referral · Urgent</strong><div className="rd-muted" style={{ fontSize: 13 }}>Kamwokya HC III → Nakasero HC IV</div></div>
               <span className="rd-chip rd-chip--green">Answered</span>
             </div>
             <div className="rd-preview__steps">
