@@ -258,6 +258,33 @@ export const registerMotherRequest = z
  * a URL or access log. Exact match only: no browsing, no partial search. Every lookup is audited.
  */
 export const motherLookupRequest = z.object({ identifier: z.string().trim().min(5) });
+/** Someone who can say yes to sharing her records. Phones are masked: the clinician never sees the full number. */
+export const consenterWire = z.object({
+  role: z.enum(['MOTHER', 'KIN']),
+  /** Only for KIN. */
+  kinId: id.optional(),
+  /** "Mother", or the relationship, e.g. "Husband". */
+  label: z.string(),
+  /** e.g. "ends 013". Lets the clinician check they are texting the right person. */
+  phoneHint: z.string(),
+});
+
+/** How long a grant lasts. Mother: 90 days. Next of kin (she cannot answer): 14 days. Emergency: 24 hours. */
+export const accessConsentBy = z.enum(['MOTHER', 'KIN', 'EMERGENCY']);
+export const accessWire = z.object({
+  id,
+  motherId: id,
+  /** The facility that may read her record. */
+  facilityId: id,
+  facilityName: z.string(),
+  grantedAt: iso,
+  expiresAt: iso,
+  consentBy: accessConsentBy,
+  /** HIV and syphilis results are included only when the mother herself agreed to that. */
+  includeSensitive: z.boolean(),
+  revokedAt: iso.nullable(),
+});
+
 /** A short summary for care at another facility: no SENSITIVE results, no contacts, no history. */
 export const motherSummaryWire = z.object({
   motherId: id,
@@ -277,7 +304,85 @@ export const motherSummaryWire = z.object({
   results: z.array(resultWire),
   flags: z.array(ruleFlagWire),
   lastContactAt: iso.nullable(),
+  /** Who can consent to sharing her full record with the caller's facility. */
+  consenters: z.array(consenterWire),
+  /** The caller's facility already has her full record until this time. */
+  access: z.object({ id, expiresAt: iso }).nullable(),
 });
+
+// ---------- Cross-facility records access (consent-based) ----------
+/**
+ * Step 1: a one-time code goes to the person who can consent. The mother by default; her next of kin ONLY when she
+ * cannot answer for herself (then `reason` is required and the access is shorter). HIV and syphilis are included only
+ * with the mother's own specific yes, never through next-of-kin consent.
+ */
+export const accessRequestRequest = z
+  .object({
+    /** The caller's facility that needs her record (the caller must be NURSING or CLINICAL there). */
+    facilityId: id,
+    via: z.enum(['MOTHER', 'KIN']),
+    kinId: id.optional(),
+    includeSensitive: z.boolean().optional(),
+    reason: z.string().trim().min(10).max(300).optional(),
+  })
+  .strict()
+  .superRefine((r, ctx) => {
+    if (r.via === 'KIN' && !r.kinId) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Choose which next of kin', path: ['kinId'] });
+    if (r.via === 'KIN' && !r.reason) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Say why she cannot answer for herself', path: ['reason'] });
+    if (r.via === 'KIN' && r.includeSensitive) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'HIV and syphilis results need her own consent', path: ['includeSensitive'] });
+  });
+export const accessRequestResponse = z.object({
+  ok: z.literal(true),
+  challengeId: id,
+  /** Who was texted, e.g. "Mother (ends 013)". */
+  sentTo: z.string(),
+  expiresInSeconds: z.number().int(),
+  /** Demo environments only (no SMS gateway), like the family sign-in code. */
+  demoCode: z.string().length(6).optional(),
+});
+/** Step 2: the person gives the clinician the code. */
+export const accessGrantRequest = z.object({ challengeId: id, code: z.string().length(6) }).strict();
+/** No time to ask: she is unconscious and nobody who can consent is reachable. 24 hours, the in-charge is alerted and reviews it. */
+export const accessEmergencyRequest = z.object({ facilityId: id, reason: z.string().trim().min(10).max(300) }).strict();
+
+export const accessListItemWire = accessWire.extend({
+  motherName: z.string(),
+  careId: z.string(),
+  homeFacilityName: z.string(),
+  /** Who at the facility asked for it. */
+  grantedByName: z.string(),
+  viewCount: z.number().int(),
+});
+
+const sharedVisitWire = z.object({
+  at: iso,
+  type: z.string(),
+  facilityName: z.string(),
+  results: z.array(resultWire),
+});
+export const sharedEpisodeWire = z.object({
+  id,
+  status: z.string(),
+  edd: z.string().date(),
+  gravida: z.number().int(),
+  para: z.number().int(),
+  facilityName: z.string(),
+  /** Previous caesarean, multiples, chronic hypertension, sickle cell: what the treating team needs. */
+  riskFactors: z.array(z.string()),
+  visits: z.array(sharedVisitWire),
+  flags: z.array(ruleFlagWire),
+  delivery: z.object({ at: iso, mode: z.string() }).nullable(),
+  referrals: z.array(z.object({ at: iso, fromFacilityName: z.string(), toFacilityName: z.string(), urgency: urgencyWire, state: referralStateWire })),
+});
+/** Her record as the other facility may read it: read-only, every view logged, shown to her on request. */
+export const sharedRecordWire = z.object({
+  access: accessWire,
+  summary: motherSummaryWire,
+  episodes: z.array(sharedEpisodeWire),
+});
+
+/** What the mother sees about who can read her record (family app). */
+export const familyAccessResponse = z.object({ grants: z.array(accessWire.extend({ viewCount: z.number().int(), lastViewedAt: iso.nullable() })) });
 
 export const duplicateCheckRequest = z.object({
   name: z.string().min(1),
@@ -633,6 +738,13 @@ export const ROUTES = {
   'POST /mothers/:id/observations': { request: recordObservationRequest, response: motherWire },
   'POST /mothers/:id/delivery': { request: recordDeliveryRequest, response: motherWire },
   'POST /mothers/lookup': { request: motherLookupRequest, response: z.array(motherSummaryWire) },
+  'POST /mothers/:id/access/request': { request: accessRequestRequest, response: accessRequestResponse },
+  'POST /mothers/:id/access/grant': { request: accessGrantRequest, response: accessWire },
+  'POST /mothers/:id/access/emergency': { request: accessEmergencyRequest, response: accessWire },
+  'GET /mothers/:id/shared': { response: sharedRecordWire },
+  'GET /records-access': { response: z.array(accessListItemWire) },
+  'GET /family/access': { response: familyAccessResponse },
+  'POST /family/access/:id/revoke': { request: emptyBody, response: okResponse },
   'GET /mothers/:id/timeline': { response: z.array(timelineEntryWire) },
   'POST /mothers/duplicate-check': { request: duplicateCheckRequest, response: z.array(duplicateCandidateWire) },
   'GET /admin/dashboard': { response: adminDashboardWire },
@@ -680,6 +792,15 @@ export type InviteUserResponse = z.infer<typeof inviteUserResponse>;
 export type ResetPassphraseResponse = z.infer<typeof resetPassphraseResponse>;
 export type ChangePassphraseRequest = z.infer<typeof changePassphraseRequest>;
 export type CancelReferralRequest = z.infer<typeof cancelReferralRequest>;
+export type AccessWire = z.infer<typeof accessWire>;
+export type AccessRequestRequest = z.infer<typeof accessRequestRequest>;
+export type AccessRequestResponse = z.infer<typeof accessRequestResponse>;
+export type AccessGrantRequest = z.infer<typeof accessGrantRequest>;
+export type AccessEmergencyRequest = z.infer<typeof accessEmergencyRequest>;
+export type AccessListItemWire = z.infer<typeof accessListItemWire>;
+export type SharedRecordWire = z.infer<typeof sharedRecordWire>;
+export type ConsenterWire = z.infer<typeof consenterWire>;
+export type FamilyAccessResponse = z.infer<typeof familyAccessResponse>;
 export type AmendReferralRequest = z.infer<typeof amendReferralRequest>;
 export type ChainWire = z.infer<typeof chainWire>;
 export type AuditEntryWire = z.infer<typeof auditEntryWire>;

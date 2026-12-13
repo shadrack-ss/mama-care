@@ -599,3 +599,50 @@ model SelfReport {
   @@index([motherId, serverReceivedAt])
   @@map("self_report")
 }
+
+/// A one-time consent code sent to the mother (or, when she cannot answer, a next of kin) before another facility may read her record.
+model AccessChallenge {
+  id               String    @id @db.Uuid
+  motherId         String    @map("mother_id") @db.Uuid
+  /// The facility asking.
+  facilityId       String    @map("facility_id") @db.Uuid
+  requestedBy      String    @map("requested_by") @db.Uuid
+  /// MOTHER or KIN.
+  via              String
+  kinId            String?   @map("kin_id") @db.Uuid
+  includeSensitive Boolean   @default(false) @map("include_sensitive")
+  /// Why she cannot answer herself (KIN only).
+  reason           String?
+  codeHash         String    @map("code_hash")
+  attempts         Int       @default(0)
+  expiresAt        DateTime  @map("expires_at")
+  consumedAt       DateTime? @map("consumed_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  @@index([motherId, createdAt])
+  @@map("access_challenge")
+}
+
+/// Another facility may read this mother's record, read-only, until it expires or she ends it. Every view is audited.
+model RecordAccess {
+  id               String    @id @db.Uuid
+  motherId         String    @map("mother_id") @db.Uuid
+  /// The facility that may read it.
+  facilityId       String    @map("facility_id") @db.Uuid
+  grantedBy        String    @map("granted_by") @db.Uuid
+  /// MOTHER | KIN | EMERGENCY.
+  consentBy        String    @map("consent_by")
+  consentKinId     String?   @map("consent_kin_id") @db.Uuid
+  includeSensitive Boolean   @default(false) @map("include_sensitive")
+  /// Emergency or next-of-kin justification, kept for the in-charge's review. Never in an SMS or the audit detail.
+  reason           String?
+  expiresAt        DateTime  @map("expires_at")
+  revokedAt        DateTime? @map("revoked_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  lastViewedAt     DateTime? @map("last_viewed_at")
+  viewCount        Int       @default(0) @map("view_count")
+
+  @@index([motherId, facilityId])
+  @@index([facilityId, expiresAt])
+  @@map("record_access")
+}

@@ -1,4 +1,5 @@
 import type {
+  AccessEmergencyRequest, AccessGrantRequest, AccessListItemWire, AccessRequestRequest, AccessRequestResponse, AccessWire, FamilyAccessResponse, MotherSummaryWire, SharedRecordWire,
   InviteUserResponse, ResetPassphraseResponse, FamilyDemoAccountWire, FamilyHelpResponse, FamilyReportRequest, FamilyReportResponse, FamilySharingWire, FamilyVerifyResponse, FamilyViewWire,
   AdminDashboardWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest,
   DuplicateCandidateWire, FlagDetailWire, HomeSummaryWire, LoginResponse, MessageWire, MotherWire, RecordContactRequest,
@@ -49,6 +50,15 @@ export interface WireApi {
   recordDelivery(motherId: string, req: RecordDeliveryRequest): Promise<MotherWire>;
   timeline(motherId: string): Promise<TimelineEntryWire[]>;
   familyDemoAccounts(): Promise<FamilyDemoAccountWire[]>;
+  // Another facility reads her record, with her consent (or a next of kin's, or in an emergency)
+  lookupMother(identifier: string): Promise<MotherSummaryWire[]>;
+  requestAccess(motherId: string, req: AccessRequestRequest): Promise<AccessRequestResponse>;
+  grantAccess(motherId: string, req: AccessGrantRequest): Promise<AccessWire>;
+  emergencyAccess(motherId: string, req: AccessEmergencyRequest): Promise<AccessWire>;
+  sharedRecord(motherId: string): Promise<SharedRecordWire>;
+  listAccess(): Promise<AccessListItemWire[]>;
+  familyAccess(): Promise<FamilyAccessResponse>;
+  familyRevokeAccess(id: string): Promise<{ ok: true }>;
   familyRequestCode(req: { phone: string }): Promise<{ ok: true; demoCode?: string }>;
   familyVerify(req: { phone: string; code: string }): Promise<FamilyVerifyResponse>;
   familyMe(): Promise<FamilyViewWire>;
@@ -135,6 +145,14 @@ export function adaptApi(w: WireApi): Api {
     recordDelivery: async (m, r) => motherFromWire(await w.recordDelivery(m, r)),
     timeline: (m) => w.timeline(m),
     familyDemoAccounts: () => w.familyDemoAccounts(),
+    lookupMother: (i) => w.lookupMother(i),
+    requestAccess: (id, req) => w.requestAccess(id, req),
+    grantAccess: (id, req) => w.grantAccess(id, req),
+    emergencyAccess: (id, req) => w.emergencyAccess(id, req),
+    sharedRecord: (id) => w.sharedRecord(id),
+    listAccess: () => w.listAccess(),
+    familyAccess: () => w.familyAccess(),
+    familyRevokeAccess: async (id) => { await w.familyRevokeAccess(id); },
     familyRequestCode: (req) => w.familyRequestCode(req),
     familyVerify: (req) => w.familyVerify(req),
     familyMe: () => w.familyMe(),

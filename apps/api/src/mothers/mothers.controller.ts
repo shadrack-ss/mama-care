@@ -1,5 +1,8 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import type {
+  AccessEmergencyRequest,
+  AccessGrantRequest,
+  AccessRequestRequest,
   RecordContactRequest,
   RecordDeliveryRequest,
   RecordObservationRequest,
@@ -7,6 +10,7 @@ import type {
 } from '@mama-care/shared';
 import { CurrentUser, type AuthUser } from '../auth/current-user';
 import { ContractBody } from '../common/zod.pipe';
+import { AccessService } from './access.service';
 import { FlagsService } from './flags.service';
 import { MothersService } from './mothers.service';
 
@@ -17,6 +21,7 @@ export class MothersController {
   constructor(
     private readonly mothers: MothersService,
     private readonly flags: FlagsService,
+    private readonly access: AccessService,
   ) {}
 
   @Get('mothers')
@@ -102,5 +107,39 @@ export class MothersController {
     @Body(new ContractBody('POST /flags/:id/acknowledge')) _body: Record<string, never>,
   ) {
     return this.flags.acknowledge(user, id);
+  }
+
+  // ---- Another facility reads her record, with her consent (or a next of kin's, or in an emergency) ----
+
+  /** Step 1: a one-time code goes to the mother, or to a next of kin when she cannot answer. */
+  @Post('mothers/:id/access/request')
+  @HttpCode(200)
+  accessRequest(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body(new ContractBody('POST /mothers/:id/access/request')) body: AccessRequestRequest) {
+    return this.access.request(user, id, body);
+  }
+
+  /** Step 2: the code, given to the clinician by whoever consented. */
+  @Post('mothers/:id/access/grant')
+  @HttpCode(200)
+  accessGrant(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body(new ContractBody('POST /mothers/:id/access/grant')) body: AccessGrantRequest) {
+    return this.access.grant(user, id, body);
+  }
+
+  @Post('mothers/:id/access/emergency')
+  @HttpCode(200)
+  accessEmergency(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body(new ContractBody('POST /mothers/:id/access/emergency')) body: AccessEmergencyRequest) {
+    return this.access.emergency(user, id, body);
+  }
+
+  /** Her full record, read-only, while a grant lasts. Every read is audited. */
+  @Get('mothers/:id/shared')
+  shared(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.access.shared(user, id);
+  }
+
+  /** Records other facilities have shared with ours (and, for the in-charge, a way to review them). */
+  @Get('records-access')
+  recordsAccess(@CurrentUser() user: AuthUser) {
+    return this.access.list(user);
   }
 }

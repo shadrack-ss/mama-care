@@ -436,3 +436,70 @@ describe("edit and cancel a referral (REF-22)", () => {
     await expect(api.cancelReferral(r.id, {})).rejects.toThrow();
   });
 });
+
+
+describe("records from another facility (REG-9)", () => {
+  const login = (identifier: string) => api.login({ identifier, passphrase: "mamacare-demo" });
+  const NAK = facilities[1]!.id;
+
+  it("finds a mother by exact ID, asks for her consent, then reads her history", async () => {
+    await login("NAK-001");
+    const found = await api.lookupMother("MC-7K3A-90B2");
+    assertContract("POST /mothers/lookup", "response", found);
+    expect(found).toHaveLength(1);
+    expect(found[0]!.access).toBeNull();
+    expect(found[0]!.results.some((r) => r.code === "HIV")).toBe(false);
+    expect(await api.lookupMother("rose namutebi")).toHaveLength(0); // never by name
+    await expect(api.sharedRecord(found[0]!.motherId)).rejects.toThrow(); // no consent, no record
+
+    const req = { facilityId: NAK, via: "MOTHER" as const };
+    assertContract("POST /mothers/:id/access/request", "request", req);
+    const ask = await api.requestAccess(found[0]!.motherId, req);
+    assertContract("POST /mothers/:id/access/request", "response", ask);
+    await expect(api.grantAccess(found[0]!.motherId, { challengeId: ask.challengeId, code: "000000" === ask.demoCode ? "111111" : "000000" })).rejects.toThrow();
+    const grant = await api.grantAccess(found[0]!.motherId, { challengeId: ask.challengeId, code: ask.demoCode! });
+    assertContract("POST /mothers/:id/access/grant", "response", grant);
+    expect(grant.consentBy).toBe("MOTHER");
+
+    const shared = await api.sharedRecord(found[0]!.motherId);
+    assertContract("GET /mothers/:id/shared", "response", shared);
+    expect(shared.episodes[0]!.visits.length).toBeGreaterThan(1);
+    expect(JSON.stringify(shared)).not.toContain('"HIV"');
+    assertContract("GET /records-access", "response", await api.listAccess());
+    expect((await api.lookupMother("CM90000000AB12"))[0]!.access).not.toBeNull(); // national ID works too
+  });
+
+  it("includes HIV and syphilis only with her own specific yes", async () => {
+    await login("NAK-001");
+    const m = (await api.lookupMother("MC-2D8F-41C6"))[0]!;
+    const ask = await api.requestAccess(m.motherId, { facilityId: NAK, via: "MOTHER", includeSensitive: true });
+    await api.grantAccess(m.motherId, { challengeId: ask.challengeId, code: ask.demoCode! });
+    expect(JSON.stringify(await api.sharedRecord(m.motherId))).toContain('"HIV"');
+  });
+
+  it("lets a next of kin consent only with a reason, never for HIV, and in an emergency needs a reason", async () => {
+    await login("NAK-001");
+    const m = (await api.lookupMother("MC-7K3A-90B2"))[0]!;
+    const kin = m.consenters.find((c) => c.role === "KIN")!;
+    for (const bad of [{ facilityId: NAK, via: "KIN" as const }, { facilityId: NAK, via: "KIN" as const, kinId: kin.kinId, reason: "short" }, { facilityId: NAK, via: "KIN" as const, kinId: kin.kinId, reason: "She is unconscious in theatre", includeSensitive: true }]) {
+      expect(() => assertContract("POST /mothers/:id/access/request", "request", bad)).toThrow();
+    }
+    const ok = { facilityId: NAK, via: "KIN" as const, kinId: kin.kinId, reason: "She is unconscious and cannot answer" };
+    assertContract("POST /mothers/:id/access/request", "request", ok);
+    const ask = await api.requestAccess(m.motherId, ok);
+    expect(ask.sentTo).toMatch(/^Husband \(ends \d{3}\)$/);
+    expect((await api.grantAccess(m.motherId, { challengeId: ask.challengeId, code: ask.demoCode! })).consentBy).toBe("KIN");
+
+    expect(() => assertContract("POST /mothers/:id/access/emergency", "request", { facilityId: NAK, reason: "too short" })).toThrow();
+    const em = await api.emergencyAccess(m.motherId, { facilityId: NAK, reason: "Unconscious on arrival, nobody reachable" });
+    assertContract("POST /mothers/:id/access/emergency", "response", em);
+    expect(em.consentBy).toBe("EMERGENCY");
+    expect(Date.parse(em.expiresAt) - Date.now()).toBeLessThan(25 * 3600_000);
+  });
+
+  it("is not available for a mother at your own facility", async () => {
+    await login("NAK-001");
+    // Mukono HC IV staff are not in the demo accounts, so check the rule through the lookup itself: nothing is found at one's own facility.
+    expect(await api.lookupMother("MC-0000-0000")).toHaveLength(0);
+  });
+});

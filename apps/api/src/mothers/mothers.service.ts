@@ -1,3 +1,4 @@
+import { buildSummary } from './summary';
 import { ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { OBSERVATION_UNITS } from '@mama-care/shared';
 import type {
@@ -143,28 +144,14 @@ export class MothersService {
       }),
     );
     const now = new Date();
+    // Does the caller's facility already hold a grant for any of them?
+    const grants = await this.prisma.recordAccess.findMany({
+      where: { motherId: { in: rows.map((r) => r.id) }, facilityId: { in: facilities }, revokedAt: null, expiresAt: { gt: now } },
+      orderBy: { createdAt: 'desc' },
+    });
     return rows.map((m) => {
-      const ep = m.episodes[0];
-      const wire = toMotherWire(m, now);
-      const lmp = ep ? ep.edd.getTime() - 280 * 864e5 : 0;
-      return {
-        motherId: m.id,
-        careId: m.careId,
-        code: m.code,
-        name: m.name,
-        ageYears: ageYears(m, now),
-        village: m.village,
-        facilityId: m.facilityId,
-        facilityName: names.get(m.facilityId) ?? '',
-        gestationalWeeks: ep?.status === 'ACTIVE' ? Math.round(((now.getTime() - lmp) / (7 * 864e5)) * 10) / 10 : null,
-        edd: ep ? wire.edd : null,
-        bloodGroup: m.bloodGroup,
-        latestBp: wire.latestBp,
-        latestHb: wire.latestHb,
-        results: latestResults(ep, false),
-        flags: wire.flags,
-        lastContactAt: wire.lastContactAt,
-      };
+      const g = grants.find((x) => x.motherId === m.id);
+      return buildSummary(m, names.get(m.facilityId) ?? '', now, { includeSensitive: false, access: g ? { id: g.id, expiresAt: g.expiresAt.toISOString() } : null });
     });
   }
 

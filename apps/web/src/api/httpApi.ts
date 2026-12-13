@@ -108,6 +108,14 @@ export function httpWireApi(baseUrl: string): WireApi {
     recordDelivery: (motherId, req) => post("POST /mothers/:id/delivery", `/mothers/${e(motherId)}/delivery`, req),
     timeline: (motherId) => call("GET /mothers/:id/timeline", `/mothers/${e(motherId)}/timeline`),
     familyDemoAccounts: () => call("GET /family/demo-accounts", "/family/demo-accounts"),
+    lookupMother: (identifier) => post("POST /mothers/lookup", "/mothers/lookup", { identifier }),
+    requestAccess: (id, req) => post("POST /mothers/:id/access/request", `/mothers/${e(id)}/access/request`, req),
+    grantAccess: (id, req) => post("POST /mothers/:id/access/grant", `/mothers/${e(id)}/access/grant`, req),
+    emergencyAccess: (id, req) => post("POST /mothers/:id/access/emergency", `/mothers/${e(id)}/access/emergency`, req),
+    sharedRecord: (id) => call("GET /mothers/:id/shared", `/mothers/${e(id)}/shared`),
+    listAccess: () => call("GET /records-access", "/records-access"),
+    familyAccess: () => call("GET /family/access", "/family/access"),
+    familyRevokeAccess: (id) => post("POST /family/access/:id/revoke", `/family/access/${e(id)}/revoke`),
     familyRequestCode: (req) => post("POST /family/request-code", "/family/request-code", req),
     familyVerify: async (req) => {
       const r = await post<Awaited<ReturnType<WireApi["familyVerify"]>>>("POST /family/verify", "/family/verify", req);

@@ -28,6 +28,7 @@ import { loadPendingReferrals, useSync } from "./state/sync";
 import { db } from "./lib/storage/db";
 import type { TimelineEntryWire } from "@mama-care/shared";
 import { Landing } from "./redesign/Landing";
+import { OtherFacility, SharedRecordView } from "./redesign/OtherFacility";
 import { SetPassphrase } from "./redesign/SetPassphrase";
 import { FamilySignInPage, StaffSignIn } from "./redesign/SignInPage";
 import { NurseWorkspace } from "./redesign/NurseWorkspace";
@@ -47,6 +48,8 @@ type Screen =
   | "inbox"
   | "kin"
   | "settings"
+  | "other"
+  | "shared"
   | "admin"
   | "register"
   | "flag"
@@ -58,6 +61,7 @@ const navItems: { label: string; screen: Screen; icon: string }[] = [
   { label: "Home", screen: "home", icon: "⌂" },
   { label: "Mothers", screen: "mothers", icon: "♡" },
   { label: "Referrals", screen: "referrals", icon: "⇄" },
+  { label: "Other facility", screen: "other", icon: "⌕" },
   { label: "Settings", screen: "settings", icon: "◎" },
 ];
 
@@ -239,6 +243,7 @@ function App() {
   const [screen, setScreen] = useState<Screen>("home");
   const [selectedMotherId, setSelectedMotherId] = useState(uid("m", 13));
   const [selectedReferralId, setSelectedReferralId] = useState<string>("");
+  const [sharedMotherId, setSharedMotherId] = useState<string>("");
   const [selectedFlagId, setSelectedFlagId] = useState<string>("");
   const [filter, setFilter] = useState<MotherFilter>("all");
   const [searchSeed, setSearchSeed] = useState("");
@@ -329,6 +334,7 @@ function App() {
     inbox: { title: "Follow-up inbox", subtitle: membership.facilityName },
     profile: { title: selectedMother?.name ?? "Mother", subtitle: selectedMother ? `${selectedMother.age} y · G${selectedMother.gravida} · EDD ${selectedMother.edd} · ${selectedMother.village}` : undefined, back: "mothers" },
     anc: { title: "ANC visit", back: "profile" }, create: { title: "New referral", back: "profile" }, tracker: { title: "Referral status", back: "referrals" },
+    other: { title: "Records from another facility", subtitle: membership.facilityName }, shared: { title: "Shared record", subtitle: membership.facilityName, back: "other" },
     referralDetail: { title: "Referral detail", subtitle: `${membership.facilityName} · ${roleLabel}`, back: "referrals" },
     flag: { title: "Flag detail", back: "profile" }, delivery: { title: "Delivery record", back: "profile" }, register: { title: "Register mother", back: "mothers" },
     postnatal: { title: "Postnatal follow-up", back: "profile" }, sms: { title: "Message log", back: "profile" }, kin: { title: "Next of kin", back: "profile" },
@@ -404,13 +410,15 @@ function App() {
         {selectedMother && screen === "sms" && <SmsPreview mother={selectedMother} messages={msgQ.data ?? []} offline={offline} language={language} setLanguage={setLanguage} onBack={() => setScreen("profile")} />}
         {screen === "inbox" && <Inbox feedback={feedback} mothers={mothers} onOpen={(id) => openMother(id)} />}
         {selectedMother && screen === "kin" && <NextOfKinView mother={selectedMother} referral={referrals.find((r) => r.motherId === selectedMother.id)} sharing={kinSharing[selectedMother.id] ?? { referral: true, facility: true, urgency: true, instructions: true, reminders: true }} language={language} standalone={false} onBack={() => setScreen("profile")} />}
+        {screen === "other" && <div className="rd"><OtherFacility facilityId={facilityId} onOpen={(id) => { setSharedMotherId(id); setScreen("shared"); }} /></div>}
+        {screen === "shared" && sharedMotherId && <div className="rd"><SharedRecordView motherId={sharedMotherId} onBack={() => setScreen("other")} /></div>}
         {screen === "settings" && <Settings language={language} setLanguage={setLanguage} pendingCount={pending.length} onSyncNow={() => void sync.syncNow()} onInbox={() => setScreen("inbox")} inboxCount={feedback.length} onSignOut={signOut} nameOf={(id) => mothers.find((m) => m.id === id)?.name ?? "Mother"} />}
       </main>
       </div>
 
       <nav className="bottom-nav" aria-label="Main navigation">
         <div className="nav-brand" aria-hidden="true"><strong>Mama Care</strong><small>{membership.facilityName}</small></div>
-        {nav.map((item) => <button key={item.screen} className={screen === item.screen ? "active" : ""} onClick={() => setScreen(item.screen)}>
+        {nav.map((item) => <button key={item.screen} className={screen === item.screen || (item.screen === "other" && screen === "shared") ? "active" : ""} onClick={() => setScreen(item.screen)}>
           <span aria-hidden="true">{item.icon}</span>{item.label}
         </button>)}
         <div className="nav-user">

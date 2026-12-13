@@ -1,5 +1,6 @@
 import { evaluate, type FamilyViewWire, type LoginResponse, type ReferralPayloadWire } from "@mama-care/shared";
-import type { FlagDetailWire, TimelineEntryWire, AdminUserWire, AuditEntryWire, ChainWire, DuplicateCandidateWire, MessageWire, MotherWire, ReferralWire, SessionWire } from "@mama-care/shared";
+import type {
+  AccessWire, MotherSummaryWire, FlagDetailWire, TimelineEntryWire, AdminUserWire, AuditEntryWire, ChainWire, DuplicateCandidateWire, MessageWire, MotherWire, ReferralWire, SessionWire } from "@mama-care/shared";
 import { pregnancySmsSchedule, smsMessages } from "../data";
 import { seedNumber, uid } from "./ids";
 import { ladderAt } from "./ladder";
@@ -47,7 +48,10 @@ interface Db {
   family?: { sharing: Record<string, FamilyViewWire["sharing"]>; codes: Record<string, string>; reports: unknown[] };
   /** Staff created by an invite or reset: their passphrase, and whether it is still the temporary one. */
   invited?: Record<string, { session: SessionWire; pass: string; temp: boolean; userId: string }>;
+  /** Cross-facility access: consent codes asked for, and the grants they produced. */
+  access?: { challenges: Record<string, { motherId: string; facilityId: string; via: "MOTHER" | "KIN"; kinId?: string; includeSensitive: boolean; code: string; attempts: number; consumed: boolean }>; grants: StoredGrant[] };
 }
+interface StoredGrant { id: string; motherId: string; facilityId: string; consentBy: "MOTHER" | "KIN" | "EMERGENCY"; includeSensitive: boolean; createdAt: number; expiresAt: number; revokedAt?: number; views: number; lastViewedAt?: number; byName: string }
 type StoredFlag = FlagDetailWire & { evidence: Record<string, unknown>; message: string };
 
 let up = true;
@@ -276,6 +280,44 @@ const tempPassphrase = () => {
 };
 const code = () => Array.from({ length: 6 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)]).join("");
 
+// ---------- other facility's mothers (for the "records from another facility" flow) ----------
+const VISITORS = [
+  { n: 901, careId: "MC-7K3A-90B2", nationalId: "CM90000000AB12", name: "Rose Namutebi", age: 27, village: "Mukono Town", phone: "+256 771 000 111", weeks: 31,
+    kin: [{ n: 9011, label: "Husband", phone: "+256 781 000 211" }, { n: 9012, label: "Sister", phone: "+256 781 000 212" }] },
+  { n: 902, careId: "MC-2D8F-41C6", nationalId: "CM90000000CD34", name: "Sarah Achieng", age: 31, village: "Seeta", phone: "+256 771 000 112", weeks: 24,
+    kin: [{ n: 9021, label: "Husband", phone: "+256 781 000 221" }] },
+];
+const hintOf = (phone: string) => `ends ${phone.replace(/\D/g, "").slice(-3)}`;
+const DAYMS = 864e5;
+const ACCESS_LIFE = { MOTHER: 90 * DAYMS, KIN: 14 * DAYMS, EMERGENCY: DAYMS } as const;
+const activeGrant = (db: Db, motherId: string, facilityId: string) =>
+  (db.access?.grants ?? []).filter((g) => g.motherId === motherId && g.facilityId === facilityId && !g.revokedAt && g.expiresAt > clock()).sort((a, b) => b.createdAt - a.createdAt)[0];
+
+function visitorSummary(db: Db, v: (typeof VISITORS)[number], includeSensitive: boolean): MotherSummaryWire {
+  const g = activeGrant(db, uid("m", v.n), currentFacility);
+  const results: MotherSummaryWire["results"] = [
+    { code: "HB", value: 10.4, qualitative: null, unit: "g/dL", status: "RECORDED", at: iso(clock() - 12 * DAYMS) },
+    ...(includeSensitive ? [{ code: "HIV" as const, value: null, qualitative: "NEGATIVE" as const, unit: null, status: "RECORDED" as const, at: iso(clock() - 40 * DAYMS) }] : []),
+  ];
+  return {
+    motherId: uid("m", v.n), careId: v.careId, code: `M-${String(v.n).padStart(4, "0")}`, name: v.name, ageYears: v.age, village: v.village,
+    facilityId: MUK, facilityName: "Mukono HC IV", gestationalWeeks: v.weeks, edd: new Date(clock() + (40 - v.weeks) * 7 * DAYMS).toISOString().slice(0, 10),
+    bloodGroup: "O+", latestBp: { systolic: 128, diastolic: 82 }, latestHb: { value: 10.4, status: "RECORDED" }, results,
+    flags: [], lastContactAt: iso(clock() - 12 * DAYMS),
+    consenters: [{ role: "MOTHER", label: "Mother", phoneHint: hintOf(v.phone) }, ...v.kin.map((k) => ({ role: "KIN" as const, kinId: uid("u", k.n), label: k.label, phoneHint: hintOf(k.phone) }))],
+    access: g ? { id: g.id, expiresAt: iso(g.expiresAt) } : null,
+  };
+}
+const grantWire = (g: StoredGrant): AccessWire => ({
+  id: g.id, motherId: g.motherId, facilityId: g.facilityId, facilityName: facilities.find((f) => f.id === g.facilityId)?.name ?? "Facility",
+  grantedAt: iso(g.createdAt), expiresAt: iso(g.expiresAt), consentBy: g.consentBy, includeSensitive: g.includeSensitive, revokedAt: g.revokedAt ? iso(g.revokedAt) : null,
+});
+const visitorOf = (motherId: string) => {
+  const v = VISITORS.find((x) => uid("m", x.n) === motherId);
+  if (!v) throw new Error("Mother not found");
+  return v;
+};
+
 export const mockWireApi: WireApi = {
   async login({ identifier, passphrase }) {
     await wait();
@@ -423,6 +465,101 @@ export const mockWireApi: WireApi = {
     return motherView(db, m);
   },
   async listMessages(motherId) { await wait(); return (load().messages ?? []).filter((m) => m.motherId === motherId); },
+  async lookupMother(identifier) {
+    await wait();
+    const db = load();
+    const q = identifier.trim().toUpperCase();
+    return VISITORS.filter((v) => (v.careId === q || v.nationalId === q) && currentFacility !== MUK).map((v) => visitorSummary(db, v, false));
+  },
+  async requestAccess(motherId, req) {
+    await wait();
+    const v = visitorOf(motherId);
+    if (currentFacility === MUK) throw new Error("She is registered at your facility: open her record directly");
+    let phone = v.phone, who = "Mother";
+    if (req.via === "KIN") {
+      const k = v.kin.find((x) => uid("u", x.n) === req.kinId);
+      if (!k) throw new Error("Next of kin not found");
+      phone = k.phone; who = k.label;
+    }
+    const db = load();
+    db.access ??= { challenges: {}, grants: [] };
+    const challengeId = uid("r", 9000 + Object.keys(db.access.challenges).length + 1);
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    db.access.challenges[challengeId] = { motherId, facilityId: req.facilityId, via: req.via, kinId: req.kinId, includeSensitive: req.via === "MOTHER" && !!req.includeSensitive, code, attempts: 0, consumed: false };
+    log(db, "Asked for her record", `${v.careId}`, "OK"); save(db);
+    return { ok: true as const, challengeId, sentTo: `${who} (${hintOf(phone)})`, expiresInSeconds: 600, demoCode: code };
+  },
+  async grantAccess(motherId, { challengeId, code }) {
+    await wait();
+    const db = load();
+    const ch = db.access?.challenges[challengeId];
+    if (!ch || ch.motherId !== motherId || ch.consumed || ch.attempts >= 5) throw new Error("That code has expired. Ask for a new one");
+    if (ch.code !== code) { ch.attempts += 1; save(db); throw new Error("The code is not correct"); }
+    ch.consumed = true;
+    const by = ch.via === "KIN" ? "KIN" : "MOTHER";
+    const g: StoredGrant = { id: uid("r", 9500 + db.access!.grants.length + 1), motherId, facilityId: ch.facilityId, consentBy: by, includeSensitive: by === "MOTHER" && ch.includeSensitive, createdAt: clock(), expiresAt: clock() + ACCESS_LIFE[by], views: 0, byName: currentUser };
+    db.access!.grants.push(g); log(db, "Record access granted", visitorOf(motherId).careId); save(db);
+    return grantWire(g);
+  },
+  async emergencyAccess(motherId, { facilityId, reason }) {
+    await wait();
+    visitorOf(motherId);
+    if (reason.trim().length < 10) throw new Error("Say what is happening (at least 10 characters)");
+    const db = load();
+    db.access ??= { challenges: {}, grants: [] };
+    const g: StoredGrant = { id: uid("r", 9500 + db.access.grants.length + 1), motherId, facilityId, consentBy: "EMERGENCY", includeSensitive: false, createdAt: clock(), expiresAt: clock() + ACCESS_LIFE.EMERGENCY, views: 0, byName: currentUser };
+    db.access.grants.push(g); log(db, "Emergency record access", visitorOf(motherId).careId); save(db);
+    return grantWire(g);
+  },
+  async sharedRecord(motherId) {
+    await wait();
+    const db = load();
+    const v = visitorOf(motherId);
+    const g = activeGrant(db, motherId, currentFacility);
+    if (!g) throw new Error("Her record has not been shared with your facility. Ask for her consent first");
+    g.views += 1; g.lastViewedAt = clock(); save(db);
+    const at = (d: number) => iso(clock() - d * DAYMS);
+    const results = (d: number, items: [string, number | null, string | null, string | null][]) =>
+      items.filter(([code]) => g.includeSensitive || (code !== "HIV" && code !== "SYPHILIS")).map(([code, value, qualitative, unit]) => ({ code: code as never, value, qualitative: qualitative as never, unit, status: "RECORDED" as const, at: at(d) }));
+    return {
+      access: grantWire(g),
+      summary: visitorSummary(db, v, g.includeSensitive),
+      episodes: [{
+        id: uid("r", 9800 + v.n), status: "ACTIVE", edd: new Date(clock() + (40 - v.weeks) * 7 * DAYMS).toISOString().slice(0, 10), gravida: 2, para: 1, facilityName: "Mukono HC IV",
+        riskFactors: v.n === 901 ? ["Previous caesarean"] : [],
+        visits: [
+          { at: at(70), type: "ANC", facilityName: "Mukono HC IV", results: results(70, [["BP_SYSTOLIC", 118, null, "mmHg"], ["BP_DIASTOLIC", 76, null, "mmHg"], ["HB", 11.2, null, "g/dL"], ["HIV", null, "NEGATIVE", null], ["SYPHILIS", null, "NEGATIVE", null]]) },
+          { at: at(40), type: "ANC", facilityName: "Mukono HC IV", results: results(40, [["BP_SYSTOLIC", 124, null, "mmHg"], ["BP_DIASTOLIC", 80, null, "mmHg"], ["WEIGHT_KG", 66, null, "kg"]]) },
+          { at: at(12), type: "ANC", facilityName: "Mukono HC IV", results: results(12, [["BP_SYSTOLIC", 128, null, "mmHg"], ["BP_DIASTOLIC", 82, null, "mmHg"], ["HB", 10.4, null, "g/dL"]]) },
+        ],
+        flags: [], delivery: null, referrals: [],
+      }],
+    };
+  },
+  async listAccess() {
+    await wait();
+    const db = load();
+    return (db.access?.grants ?? []).filter((g) => g.facilityId === currentFacility && !g.revokedAt && g.expiresAt > clock()).map((g) => {
+      const v = visitorOf(g.motherId);
+      return { ...grantWire(g), motherName: v.name, careId: v.careId, homeFacilityName: "Mukono HC IV", grantedByName: g.byName, viewCount: g.views };
+    });
+  },
+  async familyAccess() {
+    await wait();
+    if (!familySession) throw new Error("Not signed in");
+    if (familySession.role !== "MOTHER") throw new Error("Only the mother can see who has access to her record");
+    const db = load();
+    return { grants: (db.access?.grants ?? []).filter((g) => g.motherId === familySession!.motherId && !g.revokedAt && g.expiresAt > clock()).map((g) => ({ ...grantWire(g), viewCount: g.views, lastViewedAt: g.lastViewedAt ? iso(g.lastViewedAt) : null })) };
+  },
+  async familyRevokeAccess(id) {
+    await wait();
+    if (!familySession || familySession.role !== "MOTHER") throw new Error("Only the mother can end access to her record");
+    const db = load();
+    const g = db.access?.grants.find((x) => x.id === id && x.motherId === familySession!.motherId);
+    if (!g) throw new Error("Access not found");
+    if (!g.revokedAt) { g.revokedAt = clock(); save(db); }
+    return { ok: true as const };
+  },
   async familyDemoAccounts() {
     await wait();
     const out: { phone: string; name: string; role: "MOTHER" | "KIN"; relation: string }[] = [];

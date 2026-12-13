@@ -1,4 +1,5 @@
 import type {
+  AccessEmergencyRequest, AccessGrantRequest, AccessListItemWire, AccessRequestRequest, AccessRequestResponse, AccessWire, FamilyAccessResponse, MotherSummaryWire, SharedRecordWire,
   InviteUserResponse, ResetPassphraseResponse, FamilyDemoAccountWire, FamilyHelpResponse, FamilyReportRequest, FamilyReportResponse, FamilySharingWire, FamilyVerifyResponse, FamilyViewWire,
   AdminDashboardWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest,
   DuplicateCandidateWire, FlagDetailWire, HomeSummaryWire, MessageWire, RecordContactRequest, RecordDeliveryRequest,
@@ -93,6 +94,16 @@ export interface Api {
   recordDelivery(motherId: string, req: RecordDeliveryRequest): Promise<MotherDto>;
   timeline(motherId: string): Promise<TimelineEntryWire[]>;
   familyDemoAccounts(): Promise<FamilyDemoAccountWire[]>;
+  /** Find a mother registered at another facility by her exact Mama Care ID or national ID. */
+  lookupMother(identifier: string): Promise<MotherSummaryWire[]>;
+  /** A one-time code goes to the mother, or (only when she cannot answer) to a next of kin. */
+  requestAccess(motherId: string, req: AccessRequestRequest): Promise<AccessRequestResponse>;
+  grantAccess(motherId: string, req: AccessGrantRequest): Promise<AccessWire>;
+  emergencyAccess(motherId: string, req: AccessEmergencyRequest): Promise<AccessWire>;
+  sharedRecord(motherId: string): Promise<SharedRecordWire>;
+  listAccess(): Promise<AccessListItemWire[]>;
+  familyAccess(): Promise<FamilyAccessResponse>;
+  familyRevokeAccess(id: string): Promise<void>;
   familyRequestCode(req: { phone: string }): Promise<{ ok: true; demoCode?: string }>;
   familyVerify(req: { phone: string; code: string }): Promise<FamilyVerifyResponse>;
   familyMe(): Promise<FamilyViewWire>;

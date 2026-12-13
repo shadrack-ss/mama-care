@@ -4,6 +4,7 @@ import { uuidv7 } from "uuidv7";
 import { api, type FamilyViewWire } from "../../api";
 import { AppBar } from "../../components/AppBar";
 import { Button } from "../../components/ui";
+import { RecordAccessCard } from "./RecordAccess";
 
 export interface FamilySession { role: "MOTHER" | "KIN"; viewerName: string }
 
@@ -337,6 +338,7 @@ function Privacy({ v, kin, onPreview, onSignOut }: { v: FamilyViewWire; kin: str
             <button role="switch" aria-checked={sharing[k]} aria-label={label} className={`switch ${sharing[k] ? "on" : ""}`} onClick={() => set.mutate({ ...sharing, [k]: !sharing[k] })}><i /></button></div>
         ))}
       </div>
+      {v.sharing && <RecordAccessCard />}
       <div className="always-private"><strong>Always private</strong><p>Diagnoses, test results, mood answers, address and ID are never shared.</p></div>
       <Button variant="outline" className="w-full" onClick={onPreview}>Preview what {kin.split(" ")[0]} sees</Button>
       <button className="stop-share" onClick={() => set.mutate({ referral: false, facility: false, urgency: false, instructions: false, reminders: false })}>Stop sharing with next of kin</button>

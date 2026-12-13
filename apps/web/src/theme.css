@@ -356,3 +356,6 @@ details.more { margin-top: 8px; } details.more > summary { cursor: pointer; min-
 .handover-grid dt { font-size: 12px; font-weight: 700; color: #4f5c75; text-transform: uppercase; letter-spacing: .04em; }
 .handover-grid dd { margin: 2px 0 0; font-size: 20px; font-weight: 800; }
 .handover-pass { font-family: "JetBrains Mono", Consolas, monospace; letter-spacing: .06em; user-select: all; }
+
+/* The clinician layout has five tabs now: let the bottom bar share the width however many there are. */
+.bottom-nav { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 1fr; }

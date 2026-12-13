@@ -850,3 +850,136 @@ test('real SMS: queued after commit, only to allow-listed numbers, retried with 
     server.close();
   }
 });
+
+test('contract: another facility reads her record with her consent, a next of kin\'s, or in an emergency (REG-9)', async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const nurse = await login('KAM-001');      // her home facility
+  const doctor = await login('NAK-001');     // the new facility
+  const nak = doctor.session.memberships[0].facilityId;
+  const kam = nurse.session.memberships[0].facilityId;
+
+  // A mother with a phone, chosen from the END of the demo list (earlier tests used the first accounts' sign-in codes).
+  const demo = (await call('GET', '/family/demo-accounts')).body;
+  // Not the last two (the SMS test above signed them in just now: a code can be re-sent only after a minute).
+  const pick = [...demo].reverse().filter((a) => a.role === 'MOTHER')[3];
+  const mothers = (await call('GET', '/mothers', nurse.accessToken)).body;
+  const digits = (p) => p.replace(/\D/g, '');
+  const mum = mothers.find((m) => m.phone && digits(m.phone) === digits(pick.phone));
+  assert.ok(mum, 'found the chosen mother');
+  // She has an HIV result at her own facility.
+  const hiv = await call('POST', `/mothers/${mum.id}/observations`, nurse.accessToken, { id: uuidv7(), idemKey: uuidv7(), code: 'HIV', qualitative: 'NEGATIVE', resultStatus: 'RECORDED', clientTime: now() });
+  assert.equal(hiv.status, 200, JSON.stringify(hiv.body));
+
+  // 1. Found by exact Mama Care ID: a summary, who can consent (masked), and no access yet.
+  const found = await call('POST', '/mothers/lookup', doctor.accessToken, { identifier: mum.careId });
+  assert.equal(found.status, 200);
+  assertContract('POST /mothers/lookup', 'response', found.body);
+  const s0 = found.body[0];
+  assert.equal(s0.access, null);
+  assert.ok(s0.consenters.some((c) => c.role === 'MOTHER' && /^ends \d{3}$/.test(c.phoneHint)));
+  const kin = s0.consenters.find((c) => c.role === 'KIN');
+  assert.ok(kin && kin.kinId, 'a next of kin can be chosen');
+  assert.ok(!JSON.stringify(s0).includes(mum.phone), 'her phone number is never shown in full');
+  assert.ok(!s0.results.some((r) => r.code === 'HIV'), 'HIV is not in the lookup summary');
+
+  // 2. Not at your own facility's mother; and nothing opens without consent.
+  assert.equal((await call('POST', `/mothers/${mum.id}/access/request`, nurse.accessToken, { facilityId: kam, via: 'MOTHER' })).status, 409, 'she is at the nurse\'s own facility');
+  assert.equal((await call('GET', `/mothers/${mum.id}/shared`, doctor.accessToken)).status, 403, 'no consent, no record');
+  assert.equal((await call('POST', `/mothers/${mum.id}/access/request`, nurse.accessToken, { facilityId: nak, via: 'MOTHER' })).status, 403, 'you must hold a role at the facility you ask for');
+
+  // 3. Her own consent: a code to HER phone. The code is never stored.
+  const reqA = { facilityId: nak, via: 'MOTHER' };
+  assertContract('POST /mothers/:id/access/request', 'request', reqA);
+  const a = await call('POST', `/mothers/${mum.id}/access/request`, doctor.accessToken, reqA);
+  assert.equal(a.status, 200, JSON.stringify(a.body));
+  assertContract('POST /mothers/:id/access/request', 'response', a.body);
+  assert.match(a.body.sentTo, /^Mother \(ends \d{3}\)$/);
+  const codeRow = await prisma.notification.findFirst({ where: { motherId: mum.id, templateCode: 'ACCESS_CODE' }, orderBy: { sentAt: 'desc' } });
+  assert.ok(codeRow && codeRow.body.includes('******') && !codeRow.body.includes(a.body.demoCode), 'the stored text is redacted');
+  assert.equal((await call('POST', `/mothers/${mum.id}/access/grant`, doctor.accessToken, { challengeId: a.body.challengeId, code: a.body.demoCode === '000000' ? '111111' : '000000' })).status, 401, 'a wrong code is refused');
+  assert.equal((await call('POST', `/mothers/${mum.id}/access/grant`, nurse.accessToken, { challengeId: a.body.challengeId, code: a.body.demoCode })).status, 404, 'only the person who asked can use the code');
+  const grantA = await call('POST', `/mothers/${mum.id}/access/grant`, doctor.accessToken, { challengeId: a.body.challengeId, code: a.body.demoCode });
+  assert.equal(grantA.status, 200, JSON.stringify(grantA.body));
+  assertContract('POST /mothers/:id/access/grant', 'response', grantA.body);
+  assert.equal(grantA.body.consentBy, 'MOTHER');
+  assert.equal(grantA.body.includeSensitive, false);
+  assert.ok(Math.abs(Date.parse(grantA.body.expiresAt) - Date.now() - 90 * 864e5) < 60_000, 'ninety days');
+  assert.equal((await call('POST', `/mothers/${mum.id}/access/grant`, doctor.accessToken, { challengeId: a.body.challengeId, code: a.body.demoCode })).status, 401, 'a code works once');
+
+  // 4. Now the new facility reads her history, read-only; HIV stays out; the view is audited.
+  const shared = await call('GET', `/mothers/${mum.id}/shared`, doctor.accessToken);
+  assert.equal(shared.status, 200, JSON.stringify(shared.body));
+  assertContract('GET /mothers/:id/shared', 'response', shared.body);
+  assert.ok(shared.body.episodes.length >= 1 && shared.body.episodes[0].visits.length >= 1, 'she has a history to read');
+  assert.ok(!JSON.stringify(shared.body).includes('"HIV"'), 'HIV is not shared without her specific yes');
+  assert.ok((await prisma.auditEntry.count({ where: { action: 'mother.shared_view', entityId: mum.id } })) >= 1);
+  const listed = await call('GET', '/records-access', doctor.accessToken);
+  assertContract('GET /records-access', 'response', listed.body);
+  assert.ok(listed.body.some((x) => x.motherId === mum.id && x.viewCount >= 1));
+  const again = await call('POST', '/mothers/lookup', doctor.accessToken, { identifier: mum.careId });
+  assert.ok(again.body[0].access, 'the lookup now shows the facility already has access');
+
+  // 5. HIV and syphilis only with HER specific yes.
+  const b = await call('POST', `/mothers/${mum.id}/access/request`, doctor.accessToken, { facilityId: nak, via: 'MOTHER', includeSensitive: true });
+  const grantB = await call('POST', `/mothers/${mum.id}/access/grant`, doctor.accessToken, { challengeId: b.body.challengeId, code: b.body.demoCode });
+  assert.equal(grantB.body.includeSensitive, true);
+  const sharedB = await call('GET', `/mothers/${mum.id}/shared`, doctor.accessToken);
+  assert.ok(JSON.stringify(sharedB.body).includes('"HIV"'), 'with her specific consent the result is shared');
+
+  // 6. A next of kin can consent only when she cannot answer, with a reason, for less time, and never for HIV.
+  const kinBad = [{ facilityId: nak, via: 'KIN', kinId: kin.kinId }, { facilityId: nak, via: 'KIN', kinId: kin.kinId, reason: 'short' }, { facilityId: nak, via: 'KIN', kinId: kin.kinId, reason: 'She is unconscious in theatre', includeSensitive: true }];
+  for (const bad of kinBad) assert.equal((await call('POST', `/mothers/${mum.id}/access/request`, doctor.accessToken, bad)).status, 400, JSON.stringify(bad));
+  const reqK = { facilityId: nak, via: 'KIN', kinId: kin.kinId, reason: 'She is unconscious and cannot answer' };
+  assertContract('POST /mothers/:id/access/request', 'request', reqK);
+  const k = await call('POST', `/mothers/${mum.id}/access/request`, doctor.accessToken, reqK);
+  assert.equal(k.status, 200, JSON.stringify(k.body));
+  assert.match(k.body.sentTo, new RegExp(`^${kin.label} \\(ends \\d{3}\\)$`));
+  const grantK = await call('POST', `/mothers/${mum.id}/access/grant`, doctor.accessToken, { challengeId: k.body.challengeId, code: k.body.demoCode });
+  assert.equal(grantK.status, 200);
+  assert.equal(grantK.body.consentBy, 'KIN');
+  assert.equal(grantK.body.includeSensitive, false);
+  assert.ok(Math.abs(Date.parse(grantK.body.expiresAt) - Date.now() - 14 * 864e5) < 60_000, 'fourteen days');
+  assert.ok(await prisma.notification.findFirst({ where: { motherId: mum.id, templateCode: 'ACCESS_NOTICE' } }), 'she is told someone consented for her');
+
+  // 7. Emergency: a reason, 24 hours, the in-charge is alerted, and she is told.
+  assert.equal((await call('POST', `/mothers/${mum.id}/access/emergency`, doctor.accessToken, { facilityId: nak, reason: 'too short' })).status, 400);
+  const em = { facilityId: nak, reason: 'Unconscious on arrival, eclamptic fit, no one reachable' };
+  assertContract('POST /mothers/:id/access/emergency', 'request', em);
+  const e = await call('POST', `/mothers/${mum.id}/access/emergency`, doctor.accessToken, em);
+  assert.equal(e.status, 200, JSON.stringify(e.body));
+  assertContract('POST /mothers/:id/access/emergency', 'response', e.body);
+  assert.equal(e.body.consentBy, 'EMERGENCY');
+  assert.ok(Math.abs(Date.parse(e.body.expiresAt) - Date.now() - 864e5) < 60_000, 'twenty-four hours');
+  const alerts = await prisma.notification.findMany({ where: { templateCode: 'ACCESS_EMERGENCY', facilityId: nak } });
+  assert.ok(alerts.length >= 1, 'the in-charge is alerted');
+  for (const n of alerts) assert.ok(!/eclamp|unconscious|fit/i.test(n.body) && !n.body.includes(mum.name), 'no patient detail in the alert');
+  assert.ok(!(await prisma.auditEntry.findMany({ where: { action: 'mother.access_emergency' } })).some((x) => JSON.stringify(x.detail).includes('eclamptic')), 'the reason is not written to the audit detail');
+
+  // 8. She sees who has access and ends it. A next of kin cannot.
+  const phone = pick.phone;
+  const rc = await call('POST', '/family/request-code', undefined, { phone });
+  const ver = await call('POST', '/family/verify', undefined, { phone, code: rc.body.demoCode });
+  assert.equal(ver.status, 200, JSON.stringify(ver.body));
+  const fam = ver.body.accessToken;
+  const mine = await call('GET', '/family/access', fam);
+  assert.equal(mine.status, 200);
+  assertContract('GET /family/access', 'response', mine.body);
+  assert.ok(mine.body.grants.length >= 4 && mine.body.grants.every((g) => g.facilityName === doctor.session.memberships[0].facilityName));
+  for (const g of mine.body.grants) {
+    const rv = await call('POST', `/family/access/${g.id}/revoke`, fam, {});
+    assert.equal(rv.status, 200);
+    assertContract('POST /family/access/:id/revoke', 'response', rv.body);
+  }
+  assert.equal((await call('GET', `/mothers/${mum.id}/shared`, doctor.accessToken)).status, 403, 'once she ends it, the record closes');
+  assert.equal((await call('GET', '/family/access', fam)).body.grants.length, 0);
+  assert.equal((await call('POST', `/family/access/${grantA.body.id}/revoke`, fam, {})).status, 200, 'ending it twice is harmless');
+  assert.equal((await call('GET', '/mothers', fam)).status, 401, 'family tokens never open staff routes');
+
+  // 9. A code is dead after five wrong tries, and nobody can be pestered without limit.
+  const c = await call('POST', `/mothers/${mum.id}/access/request`, doctor.accessToken, { facilityId: nak, via: 'MOTHER' });
+  const wrong = c.body.demoCode === '000000' ? '111111' : '000000';
+  for (let i = 0; i < 5; i++) assert.equal((await call('POST', `/mothers/${mum.id}/access/grant`, doctor.accessToken, { challengeId: c.body.challengeId, code: wrong })).status, 401);
+  assert.equal((await call('POST', `/mothers/${mum.id}/access/grant`, doctor.accessToken, { challengeId: c.body.challengeId, code: c.body.demoCode })).status, 401, 'locked after five tries');
+  await call('POST', `/mothers/${mum.id}/access/request`, doctor.accessToken, { facilityId: nak, via: 'MOTHER' });
+  assert.equal((await call('POST', `/mothers/${mum.id}/access/request`, doctor.accessToken, { facilityId: nak, via: 'MOTHER' })).status, 429, 'at most five requests an hour for one mother');
+});

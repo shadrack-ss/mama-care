@@ -6,7 +6,7 @@ import { sendSms } from './egosms';
 import { normalizeUgandaMsisdn, smsMayReach, smsMode } from './sms-policy';
 
 /** Messages whose real text is never stored (the log keeps a redacted copy), so they are sent straight after commit, not from the queue. */
-export const SECRET_TEMPLATES = ['FAMILY_CODE'] as const;
+export const SECRET_TEMPLATES = ['FAMILY_CODE', 'ACCESS_CODE'] as const;
 
 export interface OutboundMessage {
   facilityId: string;
@@ -113,6 +113,16 @@ export const TEMPLATES = {
     `Help request from a mother registered at ${facility}. Ref ${code}. Open Mama Care to see who.`,
   familyHelpKin: (facility: string, code: string) =>
     `Mama Care: your family member has asked for help. Please call her or take her to ${facility} now. Ref ${code}.`,
+  accessCode: (facility: string, code: string) =>
+    `Mama Care: ${facility} asks to read your health records. Your code is ${code}. Give it only to the clinician with you. It expires in 10 minutes.`,
+  accessCodeKin: (facility: string, code: string) =>
+    `Mama Care: ${facility} asks to read a family member's health records because she cannot answer for herself. Code ${code}. Give it only to the clinician with you. It expires in 10 minutes.`,
+  accessNotice: (facility: string, how: 'kin' | 'emergency') =>
+    how === 'kin'
+      ? `Mama Care: ${facility} was given access to your health records with a family member's consent, because you could not answer. You can stop this in the Mama Care app.`
+      : `Mama Care: ${facility} opened your health records in an emergency. You can see who has access, and stop it, in the Mama Care app.`,
+  accessEmergency: (facility: string, ref: string) =>
+    `Emergency record access was used at ${facility}. Ref ${ref}. Please review it in Mama Care.`,
   referralCancelled: (from: string, code: string) =>
     `Referral ${code} from ${from} was cancelled by the sending facility. No action needed.`,
   referralUpdated: (from: string, code: string) =>
