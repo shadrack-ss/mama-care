@@ -1412,3 +1412,5 @@ button.rd-stat:hover { box-shadow: var(--rd-shadow-lg); transform: translateY(-1
 .rd-bc__phone small { color: var(--rd-muted); } .rd-bc__phone p, .rd-bc__preview { margin: 2px 0 0; overflow-wrap: anywhere; }
 .rd-bc__preview { padding: 10px 12px; background: var(--rd-blue-50); border-radius: 12px; margin: 8px 0; }
 .rd-bc__warn { margin: 8px 0 0; text-align: right; }
+
+.rd-preview__cap { display: block; margin-bottom: 8px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--rd-blue-600); }
