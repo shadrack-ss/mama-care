@@ -58,7 +58,15 @@ function Later({ title, note }: { title: string; note: string }) {
 const CHIP = ["", "chip--blue", "chip--amber", "chip--pink", "chip--pink"];
 
 function DashboardPage() {
+  const qc = useQueryClient();
   const q = useQuery({ queryKey: ["admin", "dashboard"], queryFn: () => api.adminDashboard(), refetchInterval: 1000 });
+  // Restores the synthetic seed (38 mothers, the demo staff, clean referrals). The server refuses it outside demo environments.
+  const [resetNote, setResetNote] = useState("");
+  const reset = useMutation({
+    mutationFn: () => api.resetDemo(),
+    onSuccess: () => { setResetNote("Demo data restored. Sign out and back in to refresh other screens."); void qc.invalidateQueries(); },
+    onError: (e) => setResetNote((e as Error).message),
+  });
   const now = useNow(250);
   const d = q.data;
   if (!d) return <section><h1>Dashboard</h1><p className="muted">Loading…</p></section>;
@@ -66,7 +74,12 @@ function DashboardPage() {
   return (
     <section>
       <header className="admin-head"><div><h1>Dashboard</h1><p className="muted">Live view for Mbarara district. Synthetic data in the prototype.</p></div>
-        <div className="admin-actions"><span className="select-lite">Last 7 days ▾</span><button className="btn btn--outline" disabled title="Built next">Export HMIS</button></div></header>
+        <div className="admin-actions"><span className="select-lite">Last 7 days ▾</span><button className="btn btn--outline" disabled title="Built next">Export HMIS</button>
+          <button className="btn btn--danger" type="button" disabled={reset.isPending}
+            onClick={() => { if (window.confirm("Reset the demo? This deletes everything entered so far (mothers, referrals, invited staff) and restores the original 38 synthetic mothers and the three demo staff accounts. It cannot be undone.")) { setResetNote(""); reset.mutate(); } }}>
+            {reset.isPending ? "Resetting…" : "Reset demo data"}
+          </button></div></header>
+      {resetNote && <div className={reset.isError ? "banner-amber" : "banner-blue"} role="status">{resetNote}</div>}
       <div className="kpis">
         <Tile label="Referrals sent" value={d.referralsSent.total} hint={`${d.referralsSent.today} today`} />
         <Tile label="Acknowledged under 60 s" value={d.ackUnder60s.count} hint={`${d.ackUnder60s.pct}%`} tone="good" />
