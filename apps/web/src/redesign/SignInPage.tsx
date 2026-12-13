@@ -21,9 +21,9 @@ function Heartbeat() {
     <svg className="rd-auth__ecg" viewBox="0 0 800 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
       <defs>
         <linearGradient id="rd-ecg-fade" x1="0" x2="1" y1="0" y2="0">
-          <stop offset="0" stopColor="#bfdbfe" stopOpacity="0" />
-          <stop offset="0.5" stopColor="#bfdbfe" stopOpacity="0.55" />
-          <stop offset="1" stopColor="#bfdbfe" stopOpacity="0" />
+          <stop offset="0" stopColor="#ffffff" stopOpacity="0" />
+          <stop offset="0.5" stopColor="#ffffff" stopOpacity="0.7" />
+          <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
         </linearGradient>
       </defs>
       <path className="rd-auth__curve" d="M-20 330 C 180 270, 320 380, 520 310 S 760 250, 820 290" />
@@ -46,8 +46,8 @@ export function AuthLayout({ children, onHome }: { children: ReactNode; onHome?:
         <div className="rd-auth__mark">
           <span className="rd-auth__glow" aria-hidden="true" />
           <img src="/logo-mark.svg" alt="" width={96} height={104} />
-          <h2>Mama Care</h2>
-          <p>Maternal referrals · Uganda</p>
+          <h2>MamaCare</h2>
+          <p>Transforming Every Step of Motherhood.</p>
         </div>
         <p className="rd-auth__foot">Demo with synthetic data only.</p>
       </aside>
@@ -59,8 +59,8 @@ export function AuthLayout({ children, onHome }: { children: ReactNode; onHome?:
         <div className="rd-auth__form">
           <div className="rd-auth__mobile-brand">
             <img src="/logo-mark.svg" alt="" width={56} height={60} />
-            <strong>Mama Care</strong>
-            <small>Maternal referrals · Uganda</small>
+            <strong>MamaCare</strong>
+            <small>Transforming Every Step of Motherhood.</small>
           </div>
           {children}
         </div>
@@ -196,7 +196,7 @@ export function FamilySignInPage({ onSignedIn, onStaff, onHome }: {
     <div className="rd rd-fam-auth">
       <button type="button" className="rd-fam-auth__home" onClick={onHome}><Icon name="back" size={15} />Home</button>
       <main className="rd-fam-auth__card">
-        <img src="/logo-mark.svg" alt="Mama Care" className="rd-fam-auth__logo" />
+        <img src="/logo-mark.svg" alt="MamaCare" className="rd-fam-auth__logo" />
         <h1>{sent ? "Enter your code" : "Hello, mama"}</h1>
         <p className="rd-fam-auth__sub">{sent ? `Sent to ${phone}` : "Sign in with your phone."}</p>
 

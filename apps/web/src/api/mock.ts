@@ -329,7 +329,7 @@ export const mockWireApi: WireApi = {
     const mk = (m: Omit<MessageWire, "id" | "motherId" | "at">): MessageWire =>
       ({ id: `${r.id}-${db.messages!.length}`, motherId: r.motherId, at, ...m });
     // Alerts carry only the reference code, referring facility and urgency, never clinical detail (MSG-11).
-    const alert = `Mama Care: ${r.urgency.toLowerCase()} referral ${r.referenceCode} from ${from}. Open the app to acknowledge.`;
+    const alert = `MamaCare: ${r.urgency.toLowerCase()} referral ${r.referenceCode} from ${from}. Open the app to acknowledge.`;
     db.messages.unshift(mk({ channel: "PUSH", to: "Receiving desk", text: alert, status: "DELIVERED" }));
     db.messages.unshift(mk({ channel: "SMS", to: "Receiving desk", text: alert, status: "DELIVERED" }));
     // Next of kin hear only that she was referred and where, and only with consent (REG-10, MSG-13).
@@ -469,7 +469,7 @@ export const mockWireApi: WireApi = {
     const m = db.mothers.find((x) => x.id === familySession!.motherId)!;
     const consented = seedNumber(m.id) % 7 !== 0;
     db.messages ??= [];
-    const text = `Mama Care: ${m.name} needs help. Please call her or take her to the clinic now.`;
+    const text = `MamaCare: ${m.name} needs help. Please call her or take her to the clinic now.`;
     db.messages.unshift({ id: `help-${clock()}`, motherId: m.id, at: iso(clock()), channel: "SMS", to: "Next of kin", text, status: consented ? "DELIVERED" : "SUPPRESSED", ...(consented ? {} : { reason: "No SMS consent on record for this contact" }) });
     log(db, "Mother asked for help", m.name, "Clinic and next of kin told", "Mother (self-report)");
     save(db);

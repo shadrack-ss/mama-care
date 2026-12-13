@@ -65,7 +65,7 @@ export function AlertsPrompt({ onDone }: { onDone: () => void }) {
     <AuthLayout>
       <span className="rd-auth__bell"><Icon name="bell" size={26} /></span>
       <h1>Turn on referral alerts</h1>
-      <p className="rd-auth__sub">When a clinic refers a mother to you, this device alerts you at once, even when Mama Care is closed.</p>
+      <p className="rd-auth__sub">When a clinic refers a mother to you, this device alerts you at once, even when MamaCare is closed.</p>
       <ul className="rd-auth__ticks">
         <li><Icon name="check" size={15} />Alerts carry the clinic name and a reference code only, never patient details</li>
         <li><Icon name="check" size={15} />If nobody answers, the alert climbs to the next person every 15 seconds</li>

@@ -131,7 +131,7 @@ export function NurseWorkspace({ session, membership, mothers, referrals, pendin
       <aside className="rd-side">
         <div className="rd-brand">
           <span className="rd-brand__mark"><img src="/logo-mark.svg" alt="" /></span>
-          <div><strong>Mama Care</strong><small>{membership.facilityName}</small></div>
+          <div><strong>MamaCare</strong><small>{membership.facilityName}</small></div>
         </div>
         <nav className="rd-nav" aria-label="Main">
           {nav.map((n) => (
@@ -438,7 +438,7 @@ function MothersTable({ mothers, initialQuery, initialStatus, onOpen, onRegister
         <div className="rd-table-wrap">
           <table className="rd-table">
             <thead>
-              <tr><th>Mama Care ID</th><th>Name</th><th>Age</th><th>Weeks</th><th>Next visit</th><th>Last BP</th><th>Hb</th><th>Risk</th><th className="rd-right">Action</th></tr>
+              <tr><th>MamaCare ID</th><th>Name</th><th>Age</th><th>Weeks</th><th>Next visit</th><th>Last BP</th><th>Hb</th><th>Risk</th><th className="rd-right">Action</th></tr>
             </thead>
             <tbody>
               {shown.map((m) => (

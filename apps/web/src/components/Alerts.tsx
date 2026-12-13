@@ -15,8 +15,8 @@ export function notificationsSupported() { return typeof Notification !== "undef
 async function show(text: string) {
   if (!notificationsSupported() || Notification.permission !== "granted") return;
   const reg = await navigator.serviceWorker?.getRegistration();
-  if (reg) await reg.showNotification("Mama Care", { body: text, tag: "mama-care-referral", requireInteraction: true });
-  else new Notification("Mama Care", { body: text, tag: "mama-care-referral" });
+  if (reg) await reg.showNotification("MamaCare", { body: text, tag: "mama-care-referral", requireInteraction: true });
+  else new Notification("MamaCare", { body: text, tag: "mama-care-referral" });
 }
 
 /**

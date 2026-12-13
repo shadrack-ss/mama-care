@@ -74,11 +74,11 @@ export class NotificationModule {}
 export const TEMPLATES = {
   referralAlert: (from: string, code: string) =>
     `Urgent referral incoming. From ${from}. Ref ${code}. Details are hidden until you unlock the app.`,
-  familyCode: (code: string) => `Mama Care sign-in code: ${code}. It expires in 10 minutes. Do not share it.`,
+  familyCode: (code: string) => `MamaCare sign-in code: ${code}. It expires in 10 minutes. Do not share it.`,
   familyHelpClinic: (facility: string, code: string) =>
-    `Help request from a mother registered at ${facility}. Ref ${code}. Open Mama Care to see who.`,
+    `Help request from a mother registered at ${facility}. Ref ${code}. Open MamaCare to see who.`,
   familyHelpKin: (facility: string, code: string) =>
-    `Mama Care: your family member has asked for help. Please call her or take her to ${facility} now. Ref ${code}.`,
+    `MamaCare: your family member has asked for help. Please call her or take her to ${facility} now. Ref ${code}.`,
   kinReferred: (to: string, code: string) =>
-    `Mama Care: your family member has been referred to ${to}. Please go there to support her. Ref ${code}.`,
+    `MamaCare: your family member has been referred to ${to}. Please go there to support her. Ref ${code}.`,
 } as const;

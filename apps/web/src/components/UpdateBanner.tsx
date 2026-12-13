@@ -38,7 +38,7 @@ export function UpdateBanner() {
   if (!ready) return null;
   return (
     <div role="status" className="update-banner">
-      <span>A new version of Mama Care is ready.</span>
+      <span>A new version of MamaCare is ready.</span>
       <button type="button" onClick={() => window.location.reload()}>Update now</button>
     </div>
   );

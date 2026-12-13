@@ -181,12 +181,12 @@ export function RegisterForm({ mothers, offline, onCancel, onSubmit, onOpen, onR
         <h2>{d.name.trim()} is registered</h2>
         {m?.careId ? (
           <>
-            <p className="rd-muted">Write her Mama Care ID on her ANC card. Any facility can find her with it.</p>
+            <p className="rd-muted">Write her MamaCare ID on her ANC card. Any facility can find her with it.</p>
             <div className="rd-reg-done__id">{m.careId}</div>
             <p className="rd-small rd-muted">Her pregnancy record is open and her antenatal visits are booked.</p>
           </>
         ) : (
-          <p className="rd-muted">{offline ? "Saved on this phone. Her Mama Care ID is given when it is sent, as soon as you are back online." : "Sending… her Mama Care ID will appear here in a moment."}</p>
+          <p className="rd-muted">{offline ? "Saved on this phone. Her MamaCare ID is given when it is sent, as soon as you are back online." : "Sending… her MamaCare ID will appear here in a moment."}</p>
         )}
         <div className="rd-visit-done__actions">
           <button type="button" className="rd-btn rd-btn--outline" onClick={startOver}><Icon name="plus" />Register another</button>
@@ -319,7 +319,7 @@ export function RegisterForm({ mothers, offline, onCancel, onSubmit, onOpen, onR
               {unchecked && (
                 <div className="rd-alert rd-alert--blue">
                   <Icon name="search" />
-                  <div><strong>We couldn't check whether she is already registered</strong><p>Before you continue, search Mothers for her name or phone. If she has a Mama Care card, use that ID.</p></div>
+                  <div><strong>We couldn't check whether she is already registered</strong><p>Before you continue, search Mothers for her name or phone. If she has a MamaCare card, use that ID.</p></div>
                 </div>
               )}
               <h3 className="rd-form__title">This pregnancy</h3>
@@ -436,7 +436,7 @@ export function RegisterForm({ mothers, offline, onCancel, onSubmit, onOpen, onR
               {d.riskFactors.map((r) => <span key={r} className="rd-chip rd-chip--amber">{RISK.find((x) => x[0] === r)?.[1]}</span>)}
             </div>
           )}
-          <p className="rd-reg-sum__note"><Icon name="calendar" size={14} />After registering, her Mama Care ID is created and her antenatal visits are booked.</p>
+          <p className="rd-reg-sum__note"><Icon name="calendar" size={14} />After registering, her MamaCare ID is created and her antenatal visits are booked.</p>
         </div>
       </aside>
     </div>

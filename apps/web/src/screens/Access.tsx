@@ -32,7 +32,7 @@ export function NotificationPrompt({ onDone }: { onDone: () => void }) {
     <section className="signin-card">
       <div className="logo-mark" aria-hidden="true">🔔</div>
       <h1>Turn on referral alerts</h1>
-      <p className="muted">Urgent referrals reach this phone as a push alert, even when Mama Care is closed.</p>
+      <p className="muted">Urgent referrals reach this phone as a push alert, even when MamaCare is closed.</p>
       <ul className="tick-list">
         <li>Alerts show no mother name or diagnosis</li><li>You can still be called if push fails</li><li>You can turn this off in Settings</li>
       </ul>

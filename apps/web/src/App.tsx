@@ -187,7 +187,7 @@ function SmsPreview({ mother, messages: log, offline, language, setLanguage, onB
   const facility = facilities.find((f) => ["HC IV", "RRH"].includes(f.level))!.name; const messages = smsMessages[language as keyof typeof smsMessages].map((text: string) => text.replaceAll("{facility}", facility).replaceAll("{mother}", mother.name).replaceAll("{kin}", mother.kin));
   return <section><Back onClick={onBack} /><div className="page-heading"><p className="eyebrow">{mother.name}</p><h1>SMS preview</h1><p className="muted">Messages that support the referral journey.</p></div>
     <label>Message language<select value={language} onChange={(e) => setLanguage(e.target.value)}><option>English</option><option>Luganda</option><option>Runyankole</option></select></label>
-    <div className="phone-preview"><div className="phone-top">Mama Care messages</div>{messages.map((text: string, i: number) => <div className="bubble" key={text}><small>{["Referral sent", "Clinic warned", "Next of kin informed"][i]}</small><p>{text}</p><button onClick={() => setSent((current) => [...current, i])}>{sent.includes(i) ? "Sent" : "Send SMS"}</button></div>)}</div>
+    <div className="phone-preview"><div className="phone-top">MamaCare messages</div>{messages.map((text: string, i: number) => <div className="bubble" key={text}><small>{["Referral sent", "Clinic warned", "Next of kin informed"][i]}</small><p>{text}</p><button onClick={() => setSent((current) => [...current, i])}>{sent.includes(i) ? "Sent" : "Send SMS"}</button></div>)}</div>
     <SectionTitle title="Message log" />
     <div className="card schedule-list">{log.length === 0
       ? <p className="empty">{offline ? "Offline: the log loads when you reconnect." : "No messages sent for this mother yet. Create a referral to see alerts and family updates."}</p>
@@ -332,7 +332,7 @@ function App() {
     referralDetail: { title: "Referral detail", subtitle: `${membership.facilityName} · ${roleLabel}`, back: "referrals" },
     flag: { title: "Flag detail", back: "profile" }, delivery: { title: "Delivery record", back: "profile" }, register: { title: "Register mother", back: "mothers" },
     postnatal: { title: "Postnatal follow-up", back: "profile" }, sms: { title: "Message log", back: "profile" }, kin: { title: "Next of kin", back: "profile" },
-    signin: { title: "Mama Care" }, admin: { title: "Admin" },
+    signin: { title: "MamaCare" }, admin: { title: "Admin" },
   } as const)[screen];
   // Only the very first load waits. A facility with no mothers of its own (a receiving hospital) is a normal state, not a loading one.
   if (!selectedMother && motherQ.isPending && !offline && !cache.mothers) return <div className="app"><main className="main"><p className="muted">Loading…</p></main></div>;
@@ -409,7 +409,7 @@ function App() {
       </div>
 
       <nav className="bottom-nav" aria-label="Main navigation">
-        <div className="nav-brand" aria-hidden="true"><strong>Mama Care</strong><small>{membership.facilityName}</small></div>
+        <div className="nav-brand" aria-hidden="true"><strong>MamaCare</strong><small>{membership.facilityName}</small></div>
         {nav.map((item) => <button key={item.screen} className={screen === item.screen ? "active" : ""} onClick={() => setScreen(item.screen)}>
           <span aria-hidden="true">{item.icon}</span>{item.label}
         </button>)}

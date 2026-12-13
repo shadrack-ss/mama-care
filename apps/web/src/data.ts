@@ -1,18 +1,18 @@
 export const smsMessages = {
   English: [
-    "Mama Care: Your referral to {facility} has been sent. Please go now and take your card.",
-    "Mama Care: The clinic has been warned. If you have bleeding or a bad headache, go to {facility} now.",
-    "Mama Care: {kin}, please go with {mother} to {facility} now.",
+    "MamaCare: Your referral to {facility} has been sent. Please go now and take your card.",
+    "MamaCare: The clinic has been warned. If you have bleeding or a bad headache, go to {facility} now.",
+    "MamaCare: {kin}, please go with {mother} to {facility} now.",
   ],
   Luganda: [
-    "Mama Care: Okusindikibwa kwo eri {facility} kukoleddwa. Genda kati ku ssawo lyo.",
-    "Mama Care: Ddwaliro lilabuddwa. Bw'olina okuvaamu omusaayi oba omutwe ogw'amaanyi, genda e {facility} kati.",
-    "Mama Care: {kin}, jjangu ne {mother} e {facility} kati.",
+    "MamaCare: Okusindikibwa kwo eri {facility} kukoleddwa. Genda kati ku ssawo lyo.",
+    "MamaCare: Ddwaliro lilabuddwa. Bw'olina okuvaamu omusaayi oba omutwe ogw'amaanyi, genda e {facility} kati.",
+    "MamaCare: {kin}, jjangu ne {mother} e {facility} kati.",
   ],
   Runyankole: [
-    "Mama Care: Okurungyerwa kwawe ku {facility} kuhikire. Genda aha hati n'akaadi yawe.",
-    "Mama Care: Ekiriniiko kimaziire kumanywa. Obaire oine omusaayi ogu ruhanga, genda ku {facility} aha hati.",
-    "Mama Care: {kin}, genda na {mother} ku {facility} aha hati.",
+    "MamaCare: Okurungyerwa kwawe ku {facility} kuhikire. Genda aha hati n'akaadi yawe.",
+    "MamaCare: Ekiriniiko kimaziire kumanywa. Obaire oine omusaayi ogu ruhanga, genda ku {facility} aha hati.",
+    "MamaCare: {kin}, genda na {mother} ku {facility} aha hati.",
   ],
 };
 

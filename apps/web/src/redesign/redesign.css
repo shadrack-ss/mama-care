@@ -1228,21 +1228,21 @@ button.rd-stat:hover { box-shadow: var(--rd-shadow-lg); transform: translateY(-1
 
 /* ================= sign-in v2: calm brand panel, clearer form ================= */
 .rd-auth__brand { display: grid; place-items: center; padding: 48px; gap: 0;
-  background: radial-gradient(60% 50% at 50% 45%, rgba(59, 130, 246, 0.28) 0%, transparent 70%), linear-gradient(165deg, #1e40af 0%, #172554 55%, #0f172a 100%); }
+  background: radial-gradient(55% 45% at 50% 42%, rgba(255, 255, 255, 0.18) 0%, transparent 70%), linear-gradient(160deg, #3b82f6 0%, #2563eb 50%, #1d4ed8 100%); }
 .rd-auth__brand::before { display: none; }
 .rd-auth__ecg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.rd-auth__curve { fill: none; stroke: rgba(191, 219, 254, 0.10); stroke-width: 2; animation: rd-drift 18s ease-in-out infinite alternate; }
-.rd-auth__curve--2 { stroke: rgba(191, 219, 254, 0.07); animation-duration: 24s; animation-direction: alternate-reverse; }
-.rd-auth__beat-base { fill: none; stroke: rgba(191, 219, 254, 0.08); stroke-width: 2; stroke-linejoin: round; }
+.rd-auth__curve { fill: none; stroke: rgba(255, 255, 255, 0.14); stroke-width: 2; animation: rd-drift 18s ease-in-out infinite alternate; }
+.rd-auth__curve--2 { stroke: rgba(255, 255, 255, 0.10); animation-duration: 24s; animation-direction: alternate-reverse; }
+.rd-auth__beat-base { fill: none; stroke: rgba(255, 255, 255, 0.12); stroke-width: 2; stroke-linejoin: round; }
 .rd-auth__beat { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 0.22 0.78; stroke-dashoffset: 1; animation: rd-beat 7s linear infinite; }
 @keyframes rd-beat { to { stroke-dashoffset: 0; } }
 @keyframes rd-drift { from { transform: translateY(-8px); } to { transform: translateY(10px); } }
 .rd-auth__mark { position: relative; display: grid; justify-items: center; text-align: center; }
-.rd-auth__glow { position: absolute; top: -40px; width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle, rgba(147, 197, 253, 0.35) 0%, transparent 65%); filter: blur(6px); }
-.rd-auth__mark img { position: relative; width: 96px; height: auto; filter: drop-shadow(0 8px 24px rgba(15, 23, 42, 0.35)); }
+.rd-auth__glow { position: absolute; top: -40px; width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, 0.45) 0%, transparent 65%); filter: blur(6px); }
+.rd-auth__mark img { position: relative; width: 96px; height: auto; filter: drop-shadow(0 8px 20px rgba(29, 78, 216, 0.35)); }
 .rd .rd-auth__mark h2 { position: relative; margin-top: 20px; font-family: var(--rd-serif); font-size: 40px; font-weight: 600; letter-spacing: -0.015em; color: #fff; }
-.rd .rd-auth__mark p { position: relative; margin-top: 6px; font-size: 15px; font-weight: 400; color: #bfdbfe; letter-spacing: 0.02em; }
-.rd-auth__brand .rd-auth__foot { position: absolute; bottom: 24px; left: 0; right: 0; text-align: center; color: #bfdbfe; opacity: 0.75; }
+.rd .rd-auth__mark p { position: relative; max-width: 320px; margin-top: 8px; font-size: 17px; font-weight: 400; line-height: 1.45; color: #eff6ff; }
+.rd-auth__brand .rd-auth__foot { position: absolute; bottom: 24px; left: 0; right: 0; text-align: center; color: #eff6ff; opacity: 0.85; }
 
 .rd-auth__mobile-brand { display: none; }
 .rd .rd-auth__form h1 { font-size: 28px; }
@@ -1315,26 +1315,29 @@ button.rd-stat:hover { box-shadow: var(--rd-shadow-lg); transform: translateY(-1
   .rd-spinner { animation-duration: 1.5s; }
 }
 
-/* Dark mode for night shifts (sign-in screens). */
-@media (prefers-color-scheme: dark) {
-  .rd-auth {
-    --rd-text: #e2e8f0; --rd-muted: #94a3b8; --rd-faint: #64748b; --rd-border: #1e293b; --rd-border-strong: #334155;
-    --rd-blue-50: #172554; --rd-blue-200: #1e40af; --rd-blue-700: #60a5fa; --rd-blue-950: #f1f5f9; --rd-red: #f87171; --rd-red-bg: #3b1212;
-    background: #0b1120; color: var(--rd-text);
-  }
-  .rd-auth__panel { background: #0b1120; }
-  .rd.rd-auth .rd-field__box input { background: #0f172a; color: #e2e8f0; }
-  .rd.rd-auth .rd-field__box input:focus { box-shadow: 0 0 0 4px rgba(96, 165, 250, 0.25); }
-  .rd-auth .rd-demo-card { background: #0f172a; }
-  .rd-auth .rd-demo-card__avatar { background: #0f172a; }
-  .rd-auth .rd-demo-card--nurse { --ring: #2dd4bf; --ring-soft: #134e4a; }
-  .rd-auth .rd-demo-card--doctor { --ring: #60a5fa; --ring-soft: #1e3a8a; }
-  .rd-auth .rd-demo-card--admin { --ring: #fbbf24; --ring-soft: #78350f; }
-  .rd-auth .rd-auth__switch--family { background: #2a0f1f; border-color: #831843; color: #fbcfe8; }
-  .rd-auth .rd-auth__switch--family b, .rd-auth .rd-auth__switch--family svg:last-child { color: #f9a8d4; }
-  .rd-auth .rd-auth__switch-icon { background: #3b0d24; box-shadow: 0 0 0 1px #831843; color: #f472b6; }
-  .rd-auth .rd-auth__home { color: #94a3b8; }
-  .rd-auth .rd-btn--primary { background: #2563eb; color: #fff; }
-  .rd-auth .rd-auth__submit { background: linear-gradient(180deg, #3b82f6 0%, #2563eb 60%, #1d4ed8 100%); }
-  .rd-auth__brand { background: radial-gradient(60% 50% at 50% 45%, rgba(59, 130, 246, 0.22) 0%, transparent 70%), linear-gradient(165deg, #172554 0%, #0b1120 100%); }
+
+.rd-auth__mobile-brand small { max-width: 260px; }
+.rd-l-nav .rd-brand small { font-size: 12px; }
+
+/* Sign-in on laptops: one fixed screen, no scrolling on either side. */
+@media (min-width: 861px) {
+  .rd-auth { height: 100vh; height: 100svh; min-height: 0; overflow: hidden; }
+  .rd-auth__panel { height: 100%; overflow: hidden; padding-top: 24px; padding-bottom: 24px; }
+}
+@media (min-width: 861px) and (max-height: 820px) {
+  .rd .rd-auth__form h1 { font-size: 24px; }
+  .rd-auth__fields { gap: 12px; margin-top: 16px; }
+  .rd .rd-field__box input { min-height: 44px; }
+  .rd-auth__submit { min-height: 44px; }
+  .rd-auth__demo { margin-top: 14px; }
+  .rd-demo-cards { margin-top: 10px; }
+  .rd-demo-card { min-height: 88px; padding: 10px 6px 8px; }
+  .rd-demo-card__avatar { width: 34px; height: 34px; margin-bottom: 4px; }
+  .rd-auth__switch--family { margin-top: 12px; min-height: 48px; }
+  .rd-auth__home { top: 14px; }
+}
+@media (min-width: 861px) and (max-height: 680px) {
+  .rd-auth__hint, .rd-auth__sub { display: none; }
+  .rd-demo-card small { display: none; }
+  .rd-demo-card { min-height: 0; }
 }
