@@ -274,7 +274,7 @@ async function seedCommunity(prisma: PrismaClient, staff: { prossy: string; okel
   await reply(p2, nurse2, 'Tiredness is very common. Rest when you can, eat regular meals and drink water. If you also feel dizzy, short of breath or look pale, please come to the clinic so we can check your blood.', 47, { score: 11 });
 
   const p3 = await post('ask-a-nurse', mum(6), 'How many antenatal visits should I attend?', 'I am at 16 weeks and I have been to two visits. Someone told me I only need to come when I feel sick. Is that right?', 40, { score: 12 });
-  await reply(p3, nurse, 'No, please keep coming even when you feel well. Many problems have no signs at first. Your nurse will give you your next date. Mama Care will remind you before each visit.', 38, { score: 21 });
+  await reply(p3, nurse, 'No, please keep coming even when you feel well. Many problems have no signs at first. Your nurse will give you your next date. MamaCare will remind you before each visit.', 38, { score: 21 });
   await reply(p3, mum(7), 'I came to every visit and it caught my low blood early. Worth it!', 36, { score: 7 });
 
   await post('ask-a-nurse', mum(8), 'Baby not moving as usual since this morning', 'I am 32 weeks. The baby moved a lot yesterday but today I have hardly felt anything. Should I wait until tomorrow?', 3, { score: 1, danger: true });
@@ -284,8 +284,8 @@ async function seedCommunity(prisma: PrismaClient, staff: { prossy: string; okel
   await reply(p5, doctor, 'Pain in the first days is common but should settle. A good latch matters most, and any nurse at your clinic can watch a feed and show you. Please come if the skin cracks or bleeds, or you have a fever.', 60, { score: 15 });
 
   await post('clinic', mum(11), 'What should I bring on my first antenatal visit?', 'I am registering next week at the health centre. What do I need to carry?', 90, { score: 5 });
-  const p7 = await post('clinic', mum(12), 'Does Mama Care send reminders to my husband too?', 'I would like my husband to remember the dates but I do not want him to see everything.', 110, { score: 9 });
-  await reply(p7, nurse, 'Yes, if you agree. In your Mama Care app you choose what he sees: visit reminders, referral updates, or nothing. You can change it at any time.', 100, { score: 13 });
+  const p7 = await post('clinic', mum(12), 'Does MamaCare send reminders to my husband too?', 'I would like my husband to remember the dates but I do not want him to see everything.', 110, { score: 9 });
+  await reply(p7, nurse, 'Yes, if you agree. In your MamaCare app you choose what he sees: visit reminders, referral updates, or nothing. You can change it at any time.', 100, { score: 13 });
 
   // One post already reported by three mothers, so the moderator's queue is not empty on stage.
   const p8 = await post('pregnancy', mum(13), 'Herbal mix that fixes everything', 'Boil these leaves and drink three cups a day, no need for clinic or tablets. Message me on this number for the bottle.', 6, { score: -4 });

@@ -53,8 +53,8 @@ export function FamilySignIn({ onSignedIn, onStaff }: { onSignedIn: (s: FamilySe
 
   return (
     <section className="fam-signin">
-      <img src="/logo-mark.svg" width={111} height={120} alt="Mama Care" className="signin-logo" />
-      <h1 className="signin-title" style={{ color: "#6b0f33" }}>Mama Care</h1>
+      <img src="/logo-mark.svg" width={111} height={120} alt="MamaCare" className="signin-logo" />
+      <h1 className="signin-title" style={{ color: "#6b0f33" }}>MamaCare</h1>
       <p className="signin-sub">Family access</p>
       <div className="signin-card">
         {!sent ? (
@@ -69,7 +69,7 @@ export function FamilySignIn({ onSignedIn, onStaff }: { onSignedIn: (s: FamilySe
         ) : (
           <form onSubmit={(e) => { e.preventDefault(); void verify(phone, code); }}>
             <p className="muted" style={{ margin: "0 0 10px" }}>We sent a 6-digit code to {phone}.</p>
-            {sent.demoCode && <div className="sms-bubble" aria-label="Demo SMS"><small>Demo SMS · no gateway in the prototype</small><p>Mama Care: your code is <b>{sent.demoCode}</b></p></div>}
+            {sent.demoCode && <div className="sms-bubble" aria-label="Demo SMS"><small>Demo SMS · no gateway in the prototype</small><p>MamaCare: your code is <b>{sent.demoCode}</b></p></div>}
             <label>6-digit code
               <input inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} autoFocus required />
             </label>

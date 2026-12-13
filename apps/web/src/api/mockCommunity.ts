@@ -26,7 +26,7 @@ export const ROOMS: CommunityRoomWire[] = [
   { id: uid("c", 1), slug: "pregnancy", name: "Pregnancy questions", description: "Ask and share about the weeks of pregnancy, tests and feeling unwell.", hostRole: null, postCount: 0 },
   { id: uid("c", 2), slug: "nutrition", name: "Food and nutrition", description: "What to eat, iron and vitamins, and staying strong.", hostRole: null, postCount: 0 },
   { id: uid("c", 3), slug: "postnatal", name: "After the baby comes", description: "Breastfeeding, newborn care and recovering after birth.", hostRole: null, postCount: 0 },
-  { id: uid("c", 4), slug: "clinic", name: "Clinic and visits", description: "Antenatal visits, what to bring, and how Mama Care works.", hostRole: null, postCount: 0 },
+  { id: uid("c", 4), slug: "clinic", name: "Clinic and visits", description: "Antenatal visits, what to bring, and how MamaCare works.", hostRole: null, postCount: 0 },
   { id: uid("c", 5), slug: "ask-a-nurse", name: "Ask a nurse", description: "Hosted by nurses and doctors. Nurse answers show first.", hostRole: "NURSING", postCount: 0 },
 ];
 
@@ -57,15 +57,15 @@ export function seedCommunity(now: number): MemCommunity {
   reply(p2, mum(5), "Same for me until about week 24. Short rests helped, and sleeping on my left side.", 50, 5);
   reply(p2, nurse2, "Tiredness is very common. Rest when you can, eat regular meals and drink water. If you also feel dizzy, short of breath or look pale, please come to the clinic so we can check your blood.", 47, 11);
   const p3 = post("ask-a-nurse", mum(6), "How many antenatal visits should I attend?", "I am at 16 weeks and I have been to two visits. Someone told me I only need to come when I feel sick. Is that right?", 40, 12);
-  reply(p3, nurse, "No, please keep coming even when you feel well. Many problems have no signs at first. Your nurse will give you your next date. Mama Care will remind you before each visit.", 38, 21);
+  reply(p3, nurse, "No, please keep coming even when you feel well. Many problems have no signs at first. Your nurse will give you your next date. MamaCare will remind you before each visit.", 38, 21);
   reply(p3, mum(7), "I came to every visit and it caught my low blood early. Worth it!", 36, 7);
   post("ask-a-nurse", mum(8), "Baby not moving as usual since this morning", "I am 32 weeks. The baby moved a lot yesterday but today I have hardly felt anything. Should I wait until tomorrow?", 3, 1, true);
   const p5 = post("postnatal", mum(9), "Breastfeeding in the first week: tips?", "My baby is five days old and feeding hurts a little. How did you get through the first week?", 70, 10);
   reply(p5, mum(10), "Check the baby is taking a big mouthful, not just the tip. It hurt less after day 7.", 66, 6);
   reply(p5, doctor, "Pain in the first days is common but should settle. A good latch matters most, and any nurse at your clinic can watch a feed and show you. Please come if the skin cracks or bleeds, or you have a fever.", 60, 15);
   post("clinic", mum(11), "What should I bring on my first antenatal visit?", "I am registering next week at the health centre. What do I need to carry?", 90, 5);
-  const p7 = post("clinic", mum(12), "Does Mama Care send reminders to my husband too?", "I would like my husband to remember the dates but I do not want him to see everything.", 110, 9);
-  reply(p7, nurse, "Yes, if you agree. In your Mama Care app you choose what he sees: visit reminders, referral updates, or nothing. You can change it at any time.", 100, 13);
+  const p7 = post("clinic", mum(12), "Does MamaCare send reminders to my husband too?", "I would like my husband to remember the dates but I do not want him to see everything.", 110, 9);
+  reply(p7, nurse, "Yes, if you agree. In your MamaCare app you choose what he sees: visit reminders, referral updates, or nothing. You can change it at any time.", 100, 13);
   const p8 = post("pregnancy", mum(13), "Herbal mix that fixes everything", "Boil these leaves and drink three cups a day, no need for clinic or tablets. Message me on this number for the bottle.", 6, -4);
   s.posts.find((p) => p.id === p8)!.status = "COLLAPSED";
   for (const [i, reason] of (["SPAM", "MEDICAL_ADVICE", "SPAM"] as const).entries()) s.reports.push({ target: p8, type: "POST", by: `M:seed-${i}`, reason });

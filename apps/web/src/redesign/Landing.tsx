@@ -17,7 +17,7 @@ export function Landing({ onStaff, onFamily }: { onStaff: () => void; onFamily: 
         <div className="rd-l-wrap">
           <div className="rd-brand" style={{ padding: 0 }}>
             <span className="rd-brand__mark"><img src="/logo-mark.svg" alt="" /></span>
-            <div><strong>Mama Care</strong><small>Maternal referrals, Uganda</small></div>
+            <div><strong>MamaCare</strong><small>Transforming Every Step of Motherhood.</small></div>
           </div>
           <div className="rd-l-nav__cta">
             <button type="button" className="rd-btn rd-btn--ghost" onClick={onFamily}>Mother or family</button>
@@ -31,7 +31,7 @@ export function Landing({ onStaff, onFamily }: { onStaff: () => void; onFamily: 
           <div>
             <h1>No mother lost between the clinic and the hospital.</h1>
             <p className="rd-lead">
-              Mama Care connects health centres to referral hospitals. When a nurse refers a mother, the hospital is
+              MamaCare connects health centres to referral hospitals. When a nurse refers a mother, the hospital is
               alerted at once, and the alert keeps escalating until someone answers.
             </p>
             <div className="rd-hero__cta">
@@ -66,7 +66,7 @@ export function Landing({ onStaff, onFamily }: { onStaff: () => void; onFamily: 
 
       <footer className="rd-l-foot">
         <div className="rd-l-wrap">
-          <span>© 2026 Mama Care</span>
+          <span>© 2026 MamaCare</span>
           <span>Demo with synthetic data only. Clinical thresholds are provisional.</span>
         </div>
       </footer>

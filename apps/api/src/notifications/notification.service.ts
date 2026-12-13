@@ -108,39 +108,39 @@ export class NotificationModule {}
 export const TEMPLATES = {
   referralAlert: (from: string, code: string) =>
     `Urgent referral incoming. From ${from}. Ref ${code}. Details are hidden until you unlock the app.`,
-  familyCode: (code: string) => `Mama Care sign-in code: ${code}. It expires in 10 minutes. Do not share it.`,
+  familyCode: (code: string) => `MamaCare sign-in code: ${code}. It expires in 10 minutes. Do not share it.`,
   familyHelpClinic: (facility: string, code: string) =>
-    `Help request from a mother registered at ${facility}. Ref ${code}. Open Mama Care to see who.`,
+    `Help request from a mother registered at ${facility}. Ref ${code}. Open MamaCare to see who.`,
   familyHelpKin: (facility: string, code: string) =>
-    `Mama Care: your family member has asked for help. Please call her or take her to ${facility} now. Ref ${code}.`,
+    `MamaCare: your family member has asked for help. Please call her or take her to ${facility} now. Ref ${code}.`,
   // Clinic to mother, and to next of kin: facility name and a date, nothing about her health.
-  visitReminder: (facility: string, date: string) => `Mama Care: you have a clinic visit at ${facility} on ${date}. Please come. If you cannot, please call the clinic.`,
-  visitToday: (facility: string) => `Mama Care: your clinic visit at ${facility} is today. We look forward to seeing you.`,
-  visitMissed: (facility: string) => `Mama Care: we missed you at ${facility}. Please come as soon as you can.`,
-  kinVisitReminder: (facility: string, date: string) => `Mama Care: your family member has a clinic visit at ${facility} on ${date}. Please help her get there.`,
-  kinVisitMissed: (facility: string) => `Mama Care: your family member missed her clinic visit at ${facility}. Please remind her to go as soon as she can.`,
-  comeToClinic: (facility: string) => `Mama Care: please come to ${facility} as soon as you can. Ask for the antenatal desk.`,
-  kinComeToClinic: (facility: string) => `Mama Care: please ask your family member to come to ${facility} as soon as she can.`,
-  callClinic: (facility: string) => `Mama Care: please call ${facility} when you can.`,
-  kinCallClinic: (facility: string) => `Mama Care: please ask your family member to call ${facility} when she can.`,
-  custom: (facility: string, text: string) => `Mama Care (${facility}): ${text}`,
-  kinArrived: (to: string, code: string) => `Mama Care: your family member has arrived at ${to}. Ref ${code}.`,
+  visitReminder: (facility: string, date: string) => `MamaCare: you have a clinic visit at ${facility} on ${date}. Please come. If you cannot, please call the clinic.`,
+  visitToday: (facility: string) => `MamaCare: your clinic visit at ${facility} is today. We look forward to seeing you.`,
+  visitMissed: (facility: string) => `MamaCare: we missed you at ${facility}. Please come as soon as you can.`,
+  kinVisitReminder: (facility: string, date: string) => `MamaCare: your family member has a clinic visit at ${facility} on ${date}. Please help her get there.`,
+  kinVisitMissed: (facility: string) => `MamaCare: your family member missed her clinic visit at ${facility}. Please remind her to go as soon as she can.`,
+  comeToClinic: (facility: string) => `MamaCare: please come to ${facility} as soon as you can. Ask for the antenatal desk.`,
+  kinComeToClinic: (facility: string) => `MamaCare: please ask your family member to come to ${facility} as soon as she can.`,
+  callClinic: (facility: string) => `MamaCare: please call ${facility} when you can.`,
+  kinCallClinic: (facility: string) => `MamaCare: please ask your family member to call ${facility} when she can.`,
+  custom: (facility: string, text: string) => `MamaCare (${facility}): ${text}`,
+  kinArrived: (to: string, code: string) => `MamaCare: your family member has arrived at ${to}. Ref ${code}.`,
   accessCode: (facility: string, code: string) =>
-    `Mama Care: ${facility} asks to read your health records. Your code is ${code}. Give it only to the clinician with you. It expires in 10 minutes.`,
+    `MamaCare: ${facility} asks to read your health records. Your code is ${code}. Give it only to the clinician with you. It expires in 10 minutes.`,
   accessCodeKin: (facility: string, code: string) =>
-    `Mama Care: ${facility} asks to read a family member's health records because she cannot answer for herself. Code ${code}. Give it only to the clinician with you. It expires in 10 minutes.`,
+    `MamaCare: ${facility} asks to read a family member's health records because she cannot answer for herself. Code ${code}. Give it only to the clinician with you. It expires in 10 minutes.`,
   accessNotice: (facility: string, how: 'kin' | 'emergency') =>
     how === 'kin'
-      ? `Mama Care: ${facility} was given access to your health records with a family member's consent, because you could not answer. You can stop this in the Mama Care app.`
-      : `Mama Care: ${facility} opened your health records in an emergency. You can see who has access, and stop it, in the Mama Care app.`,
+      ? `MamaCare: ${facility} was given access to your health records with a family member's consent, because you could not answer. You can stop this in the MamaCare app.`
+      : `MamaCare: ${facility} opened your health records in an emergency. You can see who has access, and stop it, in the MamaCare app.`,
   accessEmergency: (facility: string, ref: string) =>
-    `Emergency record access was used at ${facility}. Ref ${ref}. Please review it in Mama Care.`,
+    `Emergency record access was used at ${facility}. Ref ${ref}. Please review it in MamaCare.`,
   referralCancelled: (from: string, code: string) =>
     `Referral ${code} from ${from} was cancelled by the sending facility. No action needed.`,
   referralUpdated: (from: string, code: string) =>
-    `Referral ${code} from ${from} was updated. Open Mama Care to read the update.`,
+    `Referral ${code} from ${from} was updated. Open MamaCare to read the update.`,
   kinCancelled: (to: string, code: string) =>
-    `Mama Care: the referral to ${to} was cancelled by the clinic. Please follow the clinic's advice. Ref ${code}.`,
+    `MamaCare: the referral to ${to} was cancelled by the clinic. Please follow the clinic's advice. Ref ${code}.`,
   kinReferred: (to: string, code: string) =>
-    `Mama Care: your family member has been referred to ${to}. Please go there to support her. Ref ${code}.`,
+    `MamaCare: your family member has been referred to ${to}. Please go there to support her. Ref ${code}.`,
 } as const;

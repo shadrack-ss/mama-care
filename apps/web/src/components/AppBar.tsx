@@ -22,7 +22,7 @@ export function AppBar({ title, subtitle, onBack, brand, offline, unsent, onSign
       {brand || !onBack ? (
         <div className="appbar-row">
           {brand ? (
-            <span className="appbar-brand"><img src="/logo-mark.svg" width={24} height={26} alt="" /><span>Mama Care</span></span>
+            <span className="appbar-brand"><img src="/logo-mark.svg" width={24} height={26} alt="" /><span>MamaCare</span></span>
           ) : <span />}
           {right}
         </div>

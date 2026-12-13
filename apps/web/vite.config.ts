@@ -22,8 +22,8 @@ export default defineConfig({
       // The app prompts for reload; an update never interrupts a data-entry screen (SDD 9.2).
       registerType: 'prompt',
       manifest: {
-        name: 'Mama Care',
-        short_name: 'Mama Care',
+        name: 'MamaCare',
+        short_name: 'MamaCare',
         description: 'Offline-first maternal and newborn care coordination',
         theme_color: '#fde8ef',
         background_color: '#ffffff',

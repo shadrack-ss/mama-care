@@ -392,7 +392,7 @@ export const mockWireApi: WireApi = {
     const mk = (m: Omit<MessageWire, "id" | "motherId" | "at">): MessageWire =>
       ({ id: `${r.id}-${db.messages!.length}`, motherId: r.motherId, at, ...m });
     // Alerts carry only the reference code, referring facility and urgency, never clinical detail (MSG-11).
-    const alert = `Mama Care: ${r.urgency.toLowerCase()} referral ${r.referenceCode} from ${from}. Open the app to acknowledge.`;
+    const alert = `MamaCare: ${r.urgency.toLowerCase()} referral ${r.referenceCode} from ${from}. Open the app to acknowledge.`;
     db.messages.unshift(mk({ channel: "PUSH", to: "Receiving desk", text: alert, status: "DELIVERED" }));
     db.messages.unshift(mk({ channel: "SMS", to: "Receiving desk", text: alert, status: "DELIVERED" }));
     // Next of kin hear only that she was referred and where, and only with consent (REG-10, MSG-13).
@@ -523,10 +523,10 @@ export const mockWireApi: WireApi = {
     const kin = req.to === "KIN";
     const when = req.visitOn ? new Date(`${req.visitOn}T09:00:00+03:00`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) : "your next visit date";
     const text =
-      req.template === "COME_TO_CLINIC" ? (kin ? `Mama Care: please ask your family member to come to ${facility} as soon as she can.` : `Mama Care: please come to ${facility} as soon as you can. Ask for the antenatal desk.`)
-      : req.template === "CALL_CLINIC" ? (kin ? `Mama Care: please ask your family member to call ${facility} when she can.` : `Mama Care: please call ${facility} when you can.`)
-      : req.template === "VISIT_REMINDER" ? (kin ? `Mama Care: your family member has a clinic visit at ${facility} on ${when}. Please help her get there.` : `Mama Care: you have a clinic visit at ${facility} on ${when}. Please come. If you cannot, please call the clinic.`)
-      : `Mama Care (${facility}): ${req.text}`;
+      req.template === "COME_TO_CLINIC" ? (kin ? `MamaCare: please ask your family member to come to ${facility} as soon as she can.` : `MamaCare: please come to ${facility} as soon as you can. Ask for the antenatal desk.`)
+      : req.template === "CALL_CLINIC" ? (kin ? `MamaCare: please ask your family member to call ${facility} when she can.` : `MamaCare: please call ${facility} when you can.`)
+      : req.template === "VISIT_REMINDER" ? (kin ? `MamaCare: your family member has a clinic visit at ${facility} on ${when}. Please help her get there.` : `MamaCare: you have a clinic visit at ${facility} on ${when}. Please come. If you cannot, please call the clinic.`)
+      : `MamaCare (${facility}): ${req.text}`;
     if (/\b(anaemi|anemi|haemoglobin|hemoglobin|\bhb\b|pressure|eclampsia|sickle|hiv|syphilis|positive|risk|flag|diagnos|bleed|haemorrhage|stillbirth)/i.test(text)) {
       throw new Error("A text message cannot carry medical details. Remove words about results, conditions or risk and try again");
     }
@@ -698,7 +698,7 @@ export const mockWireApi: WireApi = {
     const m = db.mothers.find((x) => x.id === familySession!.motherId)!;
     const consented = seedNumber(m.id) % 7 !== 0;
     db.messages ??= [];
-    const text = `Mama Care: ${m.name} needs help. Please call her or take her to the clinic now.`;
+    const text = `MamaCare: ${m.name} needs help. Please call her or take her to the clinic now.`;
     db.messages.unshift({ id: `help-${clock()}`, motherId: m.id, at: iso(clock()), channel: "SMS", to: "Next of kin", text, status: consented ? "DELIVERED" : "SUPPRESSED", ...(consented ? {} : { reason: "No SMS consent on record for this contact" }) });
     log(db, "Mother asked for help", m.name, "Clinic and next of kin told", "Mother (self-report)");
     save(db);

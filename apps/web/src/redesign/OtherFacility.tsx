@@ -54,9 +54,9 @@ export function OtherFacility({ facilityId, onOpen }: { facilityId: string; onOp
     <div className="rd-of">
       <section className="rd-card rd-of__card">
         <h2>Find a mother from another facility</h2>
-        <p className="rd-muted">She has moved and has no referral. Enter her <strong>Mama Care ID</strong> (on her card, like MC-7K3A-90B2) or her <strong>national ID</strong>. She can also be found from her own phone or her next of kin's, but never by name.</p>
+        <p className="rd-muted">She has moved and has no referral. Enter her <strong>MamaCare ID</strong> (on her card, like MC-7K3A-90B2) or her <strong>national ID</strong>. She can also be found from her own phone or her next of kin's, but never by name.</p>
         <form className="rd-of__find" onSubmit={find}>
-          <label className="rd-sr">Mama Care ID or national ID</label>
+          <label className="rd-sr">MamaCare ID or national ID</label>
           <input value={id} onChange={(e) => setId(e.target.value)} placeholder="MC-XXXX-XXXX or national ID" minLength={5} required autoCapitalize="characters" />
           <button type="submit" className="rd-btn rd-btn--primary" disabled={busy}>{busy ? "Looking…" : "Find"}</button>
         </form>

@@ -48,8 +48,8 @@ export function SignIn({ onFamily }: { onFamily?: () => void }) {
 
   return (
     <section className="signin">
-      <img src="/logo-mark.svg" width={111} height={120} alt="Mama Care" className="signin-logo" />
-      <h1 className="signin-title">Mama Care</h1>
+      <img src="/logo-mark.svg" width={111} height={120} alt="MamaCare" className="signin-logo" />
+      <h1 className="signin-title">MamaCare</h1>
       <p className="signin-sub">Sign in to your facility account</p>
       <form className="signin-card" onSubmit={submit}>
         <label>Staff ID or phone

@@ -534,7 +534,7 @@ describe("texting the mother and next of kin (NOT-8)", () => {
     await expect(api.sendMessage(mother, { idemKey: "idem-text-0003", to: "MOTHER", template: "CUSTOM", text: "Your HIV result is ready" })).rejects.toThrow(/medical details/);
     await expect(api.sendMessage(mother, { idemKey: "idem-text-0004", to: "MOTHER", template: "CUSTOM", text: "Your blood pressure is high" })).rejects.toThrow(/medical details/);
     const ok = await api.sendMessage(mother, { idemKey: "idem-text-0005", to: "MOTHER", template: "CUSTOM", text: "Please bring your clinic card" });
-    expect(ok.text).toBe("Mama Care (Kamwokya HC III): Please bring your clinic card");
+    expect(ok.text).toBe("MamaCare (Kamwokya HC III): Please bring your clinic card");
     for (const bad of [{ to: "KIN", template: "CALL_CLINIC" }, { to: "MOTHER", template: "CUSTOM" }, { to: "MOTHER", template: "CALL_CLINIC", text: "x" }, { to: "MOTHER", template: "CUSTOM", text: "x".repeat(141) }]) {
       expect(() => assertContract("POST /mothers/:id/messages", "request", { idemKey: "idem-text-0006", ...bad }), JSON.stringify(bad)).toThrow();
     }

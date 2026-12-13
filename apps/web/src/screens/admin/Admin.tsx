@@ -33,7 +33,7 @@ export function AdminConsole() {
   return (
     <div className="admin">
       <aside className="admin-side">
-        <div className="admin-brand"><span className="admin-logo">MC</span><div><strong>Mama Care</strong><small>Admin console</small></div></div>
+        <div className="admin-brand"><span className="admin-logo">MC</span><div><strong>MamaCare</strong><small>Admin console</small></div></div>
         <nav aria-label="Admin navigation">
           {NAV.map(([k, label]) => <button key={k} className={page === k ? "active" : ""} onClick={() => setPage(k)}>{label}</button>)}
         </nav>

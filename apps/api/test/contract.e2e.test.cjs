@@ -346,7 +346,7 @@ test('contract: family access (mother and next of kin)', async (t) => {
   // The sign-in code is never written to the message log staff can read.
   const harriet = (await call('GET', '/mothers', prossy.accessToken)).body.find((m) => m.name === 'Nakato Harriet');
   const log = (await call('GET', `/mothers/${harriet.id}/messages`, prossy.accessToken)).body;
-  const codeMsgs = log.filter((m) => m.text.startsWith('Mama Care sign-in code'));
+  const codeMsgs = log.filter((m) => m.text.startsWith('MamaCare sign-in code'));
   assert.ok(codeMsgs.length >= 1 && codeMsgs.every((m) => m.text.includes('******') && !/\d{6}/.test(m.text)));
 
   // A referral, so the family view has something to share.
@@ -1006,7 +1006,7 @@ test('contract: clinic texts to the mother and next of kin, visit reminders, and
   assertContract('POST /mothers/:id/messages', 'response', a.body);
   assert.equal(a.body.to, 'Mother');
   assert.equal(a.body.status, 'SENT');
-  assert.match(a.body.text, /^Mama Care: you have a clinic visit at Kamwokya HC III on /);
+  assert.match(a.body.text, /^MamaCare: you have a clinic visit at Kamwokya HC III on /);
   assert.equal((await text(harriet.id, ask)).body.id, a.body.id, 'the same request twice sends one text');
 
   // ---- 2. only approved wordings, never anything clinical
@@ -1016,7 +1016,7 @@ test('contract: clinic texts to the mother and next of kin, visit reminders, and
   }
   const ok = await text(harriet.id, { idemKey: uuidv7(), to: 'MOTHER', template: 'CUSTOM', text: 'Please bring your clinic card' });
   assert.equal(ok.status, 200);
-  assert.equal(ok.body.text, 'Mama Care (Kamwokya HC III): Please bring your clinic card');
+  assert.equal(ok.body.text, 'MamaCare (Kamwokya HC III): Please bring your clinic card');
   for (const bad of [{ to: 'KIN' }, { to: 'MOTHER', template: 'CUSTOM' }, { to: 'MOTHER', template: 'COME_TO_CLINIC', text: 'x' }, { to: 'MOTHER', kinId: uuidv7() }, { to: 'MOTHER', template: 'CUSTOM', text: 'x'.repeat(141) }]) {
     assert.equal((await text(harriet.id, { idemKey: uuidv7(), template: 'COME_TO_CLINIC', ...bad })).status, 400, JSON.stringify(bad));
   }
