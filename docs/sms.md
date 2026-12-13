@@ -56,3 +56,6 @@ Reminders are **on by default** outside demo environments. In a demo environment
 ## Texts sent by hand
 On a mother's page, **Messages**, a nurse or doctor at her facility picks who (her or a next of kin who agreed to SMS) and what to say.
 The server refuses medical words, so nothing about her health can be sent. At most 10 a day per mother.
+
+## Texting everyone
+On the **Mothers** list, **Text all mothers** opens a box: tap an idea or type up to 140 characters, see exactly what a mother will read, see how many mothers it reaches (those with a phone who agreed to texts), then confirm. Medical words are caught as you type and refused by the server. Mothers who did not agree get nothing and no record. Three a day per facility. The audit log keeps the number of mothers, never the words. In a demo environment only numbers on `SMS_ALLOWLIST` receive a real text; the rest are recorded in each mother's Messages tab.

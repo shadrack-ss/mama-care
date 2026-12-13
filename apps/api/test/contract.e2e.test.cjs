@@ -1346,3 +1346,68 @@ test('contract: a mother is edited by her own facility, phones are saved one way
   assert.equal((await call('PUT', `/mothers/${id}`, nurse.accessToken, { careId: 'MC-AAAA-BBBB' })).status, 400, 'her ID is not editable');
   assert.equal((await call('PUT', `/mothers/${id}`, undefined, { village: 'x' })).status, 401);
 });
+
+test('contract: one text to every mother who agreed, with a preview, a daily limit and nothing medical (NOT-14)', async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const nurse = await login('KAM-001');
+  const doctor = await login('NAK-001');
+  const kam = nurse.session.memberships[0].facilityId;
+  const nak = doctor.session.memberships[0].facilityId;
+
+  const aud = await call('GET', `/messages/audience?facilityId=${kam}`, nurse.accessToken);
+  assert.equal(aud.status, 200, JSON.stringify(aud.body));
+  assertContract('GET /messages/audience', 'response', aud.body);
+  assert.equal(aud.body.total, aud.body.willReceive + aud.body.noConsent + aud.body.noPhone);
+  assert.ok(aud.body.willReceive >= 10, 'the demo has mothers who agreed');
+  assert.equal(aud.body.dailyLimit, 3);
+  assert.equal((await call('GET', `/messages/audience?facilityId=${kam}`, doctor.accessToken)).status, 403, 'another facility cannot see or text her mothers');
+  assert.equal((await call('GET', `/messages/audience?facilityId=${nak}`, nurse.accessToken)).status, 403);
+  assert.equal((await call('GET', `/messages/audience?facilityId=${kam}`)).status, 401);
+
+  const text = 'Antenatal clinic is open this Tuesday. Please bring your card.';
+  const ask = { idemKey: uuidv7(), facilityId: kam, text };
+  assertContract('POST /messages/broadcast', 'request', ask);
+  // Medical words, other facilities and a long text are refused before anything is sent.
+  const before = await prisma.notification.count({ where: { templateCode: 'MANUAL_BROADCAST' } });
+  const bad = await call('POST', '/messages/broadcast', nurse.accessToken, { ...ask, idemKey: uuidv7(), text: 'Your haemoglobin result is ready' });
+  assert.equal(bad.status, 422);
+  assert.ok(/haemoglobin/i.test(bad.body.error.message), 'the message names the word to take out');
+  assert.equal((await call('POST', '/messages/broadcast', doctor.accessToken, ask)).status, 403);
+  assert.equal((await call('POST', '/messages/broadcast', nurse.accessToken, { ...ask, idemKey: uuidv7(), text: 'x'.repeat(141) })).status, 400);
+  assert.equal(await prisma.notification.count({ where: { templateCode: 'MANUAL_BROADCAST' } }), before, 'nothing was written by the refusals');
+
+  const r = await call('POST', '/messages/broadcast', nurse.accessToken, ask);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assertContract('POST /messages/broadcast', 'response', r.body);
+  assert.equal(r.body.sent, aud.body.willReceive);
+  assert.equal(r.body.notSent, aud.body.noConsent + aud.body.noPhone);
+  assert.equal(r.body.text, `MamaCare (Kamwokya HC III): ${text}`);
+  const rows = await prisma.notification.findMany({ where: { templateCode: 'MANUAL_BROADCAST' } });
+  assert.equal(rows.length - before, aud.body.willReceive);
+  const names = (await prisma.mother.findMany({ select: { name: true } })).map((m) => m.name.split(' ')[0]);
+  for (const n of rows) {
+    assert.equal(n.body, r.body.text, 'every mother gets the same words');
+    assert.ok(n.facilityId === kam && n.recipientLabel === 'Mother');
+    assert.ok(!names.some((x) => x.length > 3 && n.body.includes(x)), 'no name in it');
+  }
+  const heard = new Set(rows.map((x) => x.motherId));
+  const refused = await prisma.mother.findMany({ where: { facilityId: kam, id: { notIn: [...heard] } }, select: { id: true } });
+  assert.equal(refused.length, aud.body.noConsent + aud.body.noPhone, 'the others got no message and no record');
+  const one = rows[0];
+  const log = await call('GET', `/mothers/${one.motherId}/messages`, nurse.accessToken);
+  assert.ok(log.body.some((m) => m.text === r.body.text), 'it shows in her message log');
+
+  // The same request again sends nothing more; the log holds counts, not words.
+  const again = await call('POST', '/messages/broadcast', nurse.accessToken, ask);
+  assert.equal(again.body.sent, r.body.sent);
+  assert.equal(await prisma.notification.count({ where: { templateCode: 'MANUAL_BROADCAST' } }), rows.length, 'a replay adds nothing');
+  const audit = await prisma.auditEntry.findMany({ where: { action: 'messages.broadcast' } });
+  assert.equal(audit.length, 1);
+  assert.ok(!JSON.stringify(audit[0].detail).includes('Tuesday') && audit[0].detail.recipients === aud.body.willReceive);
+
+  // Three a day.
+  for (const n of [2, 3]) assert.equal((await call('POST', '/messages/broadcast', nurse.accessToken, { ...ask, idemKey: uuidv7(), text: `Reminder number ${n}` })).status, 200);
+  const fourth = await call('POST', '/messages/broadcast', nurse.accessToken, { ...ask, idemKey: uuidv7(), text: 'Reminder number 4' });
+  assert.equal(fourth.status, 429);
+  assert.equal((await call('GET', `/messages/audience?facilityId=${kam}`, nurse.accessToken)).body.sentToday, 3);
+});

@@ -8,3 +8,4 @@ export * from './risk/evaluate';
 export * from './contract';
 export * from './community';
 export * from './phone';
+export * from './sms';

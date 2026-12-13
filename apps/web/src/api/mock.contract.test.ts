@@ -568,3 +568,26 @@ describe("editing a mother (REG-13)", () => {
     }
   });
 });
+
+describe("texting every mother (NOT-14)", () => {
+  it("shows who it reaches, sends once, refuses medical words and stops at three a day", async () => {
+    await api.login({ identifier: "KAM-001", passphrase: "mamacare-demo" });
+    const fid = uid("f", 1);
+    const aud = await api.broadcastAudience(fid);
+    assertContract("GET /messages/audience", "response", aud);
+    expect(aud.willReceive).toBeGreaterThan(0);
+    const ask = { idemKey: "idem-broadcast-1", facilityId: fid, text: "Antenatal clinic is open this Tuesday." };
+    assertContract("POST /messages/broadcast", "request", ask);
+    const r = await api.broadcast(ask);
+    assertContract("POST /messages/broadcast", "response", r);
+    expect(r.sent).toBe(aud.willReceive);
+    expect(r.text).toBe("MamaCare (Kamwokya HC III): Antenatal clinic is open this Tuesday.");
+    expect((await api.broadcast(ask)).sent).toBe(r.sent); // a replay
+    expect((await api.broadcastAudience(fid)).sentToday).toBe(1);
+    await expect(api.broadcast({ ...ask, idemKey: "idem-broadcast-2", text: "Your haemoglobin is low" })).rejects.toThrow(/haemoglobin/);
+    await api.broadcast({ ...ask, idemKey: "idem-broadcast-3", text: "Two" });
+    await api.broadcast({ ...ask, idemKey: "idem-broadcast-4", text: "Three" });
+    await expect(api.broadcast({ ...ask, idemKey: "idem-broadcast-5", text: "Four" })).rejects.toThrow(/already sent 3/);
+    expect(() => assertContract("POST /messages/broadcast", "request", { ...ask, text: "x".repeat(141) })).toThrow();
+  });
+});

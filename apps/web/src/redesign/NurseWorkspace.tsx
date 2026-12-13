@@ -13,6 +13,7 @@ import { DeliveryForm, FlagReview, ReferralsList, SyncCentre } from "./NurseScre
 import { ReferForm } from "./ReferForm";
 import { Community } from "../community/Community";
 import { EditMother } from "./EditMother";
+import { TextAllMothers } from "./TextAllMothers";
 import { MessageComposer } from "./MessageComposer";
 import { OtherFacility, SharedRecordView } from "./OtherFacility";
 import { ReferralStatus } from "./ReferralStatus";
@@ -201,7 +202,7 @@ export function NurseWorkspace({ session, membership, mothers, referrals, pendin
               onReferrals={() => go({ name: "referrals" })} onTrack={(id) => go({ name: "tracker", referralId: id })} onSync={() => go({ name: "sync" })} />
           )}
           {page.name === "mothers" && (
-            <MothersTable key={`${page.query ?? ""}|${page.status ?? "all"}`} mothers={mothers} initialQuery={page.query ?? ""} initialStatus={page.status ?? "all"}
+            <MothersTable facilityId={facilityId} key={`${page.query ?? ""}|${page.status ?? "all"}`} mothers={mothers} initialQuery={page.query ?? ""} initialStatus={page.status ?? "all"}
               onOpen={openMother} onRegister={() => go({ name: "register" })} />
           )}
           {page.name === "mother" && mother && (
@@ -425,7 +426,8 @@ function LiveReferral({ r, onClick }: { r: ReferralDto; onClick: () => void }) {
 
 /* ------------------------------------------------------------------ mothers table */
 
-function MothersTable({ mothers, initialQuery, initialStatus, onOpen, onRegister }: {
+function MothersTable({ mothers, facilityId, initialQuery, initialStatus, onOpen, onRegister }: {
+  facilityId: string;
   mothers: MotherDto[]; initialQuery: string; initialStatus: StatusFilter; onOpen: (id: string) => void; onRegister: () => void;
 }) {
   const [query, setQuery] = useState(initialQuery);
@@ -442,6 +444,7 @@ function MothersTable({ mothers, initialQuery, initialStatus, onOpen, onRegister
         || (m.careId ?? "").toLowerCase().includes(q) || (digits.length >= 3 && m.phone.replace(/\D/g, "").includes(digits)))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [mothers, query, status]);
+  const [texting, setTexting] = useState(false);
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const current = Math.min(pageNo, pages - 1);
   const shown = rows.slice(current * PAGE_SIZE, current * PAGE_SIZE + PAGE_SIZE);
@@ -460,8 +463,10 @@ function MothersTable({ mothers, initialQuery, initialStatus, onOpen, onRegister
           <option value="flagged">With open flags</option>
           <option value="high">High risk</option>
         </select>
+        <button type="button" className="rd-btn rd-btn--outline" onClick={() => setTexting(true)}><Icon name="bell" />Text all mothers</button>
         <button type="button" className="rd-btn rd-btn--primary" onClick={onRegister}><Icon name="plus" />Register mother</button>
       </div>
+      {texting && <TextAllMothers facilityId={facilityId} onClose={() => setTexting(false)} />}
 
       <section className="rd-card">
         <div className="rd-table-wrap">

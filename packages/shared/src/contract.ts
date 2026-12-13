@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { REFERRAL_STATES } from './referral-state';
 import { COMMUNITY_LIMITS, REPORT_REASONS } from './community';
+import { BROADCAST_MAX } from './sms';
 
 /**
  * WIRE CONTRACT: the exact JSON the API returns and accepts, as zod schemas.
@@ -924,6 +925,37 @@ export const communityReportItemWire = z.object({
   firstReportedAt: iso,
 });
 
+
+/* ------------------------------------------------------------------ Text everyone (v2.11) */
+/** Who one text to everyone would reach, for the screen to show before anyone presses send. */
+export const broadcastAudienceWire = z.object({
+  facilityId: id,
+  facilityName: z.string(),
+  total: z.number().int().nonnegative(),
+  /** Has a phone and agreed to texts. */
+  willReceive: z.number().int().nonnegative(),
+  noConsent: z.number().int().nonnegative(),
+  noPhone: z.number().int().nonnegative(),
+  sentToday: z.number().int().nonnegative(),
+  dailyLimit: z.number().int().positive(),
+  /** mock: recorded only. demo-blocked: recorded only, nothing leaves. live: real texts (a demo allow-list still applies). */
+  mode: z.enum(['mock', 'demo-blocked', 'live']),
+});
+export const broadcastRequest = z.object({
+  idemKey: z.string().min(8),
+  facilityId: id,
+  text: z.string().trim().min(1).max(BROADCAST_MAX),
+}).strict();
+export const broadcastResponse = z.object({
+  /** Mothers who got a message row (queued for sending, or recorded in a demo). */
+  sent: z.number().int().nonnegative(),
+  /** Mothers left out: no phone or no consent. They get nothing and no record. */
+  notSent: z.number().int().nonnegative(),
+  /** Exactly what each mother was sent. */
+  text: z.string(),
+  mode: z.enum(['mock', 'demo-blocked', 'live']),
+});
+
 export const ROUTES = {
   'POST /auth/login': { request: loginRequest, response: loginResponse },
   'POST /auth/logout': { response: okResponse },
@@ -943,6 +975,8 @@ export const ROUTES = {
   'POST /mothers/:id/messages': { request: sendMessageRequest, response: messageWire },
   'GET /mothers/:id/recipients': { response: z.array(messageRecipientWire) },
   'POST /mothers': { request: registerMotherRequest, response: motherWire },
+  'GET /messages/audience': { response: broadcastAudienceWire },
+  'POST /messages/broadcast': { request: broadcastRequest, response: broadcastResponse },
   'GET /mothers/:id/profile': { response: motherProfileWire },
   'PUT /mothers/:id': { request: updateMotherRequest, response: motherWire },
   'GET /home/summary': { response: homeSummaryWire },
@@ -996,6 +1030,9 @@ export const ROUTES = {
 } as const;
 
 export type RouteKey = keyof typeof ROUTES;
+export type BroadcastAudienceWire = z.infer<typeof broadcastAudienceWire>;
+export type BroadcastRequest = z.infer<typeof broadcastRequest>;
+export type BroadcastResponse = z.infer<typeof broadcastResponse>;
 export type MotherProfileWire = z.infer<typeof motherProfileWire>;
 export type UpdateMotherRequest = z.infer<typeof updateMotherRequest>;
 export type CommunityAuthorWire = z.infer<typeof communityAuthorWire>;

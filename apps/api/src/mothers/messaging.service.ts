@@ -1,9 +1,10 @@
 import { ForbiddenException, HttpException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import type { MessageRecipientWire, MessageWire, SendMessageRequest } from '@mama-care/shared';
+import { BROADCASTS_PER_DAY, findBlockedSmsWord, type BroadcastAudienceWire, type BroadcastRequest, type BroadcastResponse, type MessageRecipientWire, type MessageWire, type SendMessageRequest } from '@mama-care/shared';
 import { CARE_ROLES, requireRole, type AuthUser } from '../auth/current-user';
 import { AuditService } from '../audit/audit.service';
 import { NotificationService, TEMPLATES } from '../notifications/notification.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { smsMode } from '../notifications/sms-policy';
 
 const MAX_PER_DAY = 10;
 const dateText = (d: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Kampala', weekday: 'short', day: 'numeric', month: 'short' }).format(d);
@@ -63,6 +64,64 @@ export class MessagingService {
       throw e;
     }
     return this.wire(await this.prisma.notification.findUniqueOrThrow({ where: { idemKey } }));
+  }
+
+  /** Every mother at one facility, split into who a text to everyone would reach and who it would not. */
+  private async audience(facilityId: string) {
+    const mothers = await this.prisma.mother.findMany({ where: { facilityId, duplicateOfId: null }, select: { id: true, phone: true } });
+    const consents = await this.prisma.consent.findMany({ where: { facilityId, purpose: 'SMS_MOTHER', motherId: { in: mothers.map((m) => m.id) } }, orderBy: { grantedAt: 'asc' } });
+    const agreed = new Map<string, boolean>();
+    for (const c of consents) agreed.set(c.motherId, c.granted && !c.revokedAt);
+    const will = mothers.filter((m) => m.phone && agreed.get(m.id) === true);
+    return { total: mothers.length, will, noPhone: mothers.filter((m) => !m.phone).length, noConsent: mothers.filter((m) => m.phone && agreed.get(m.id) !== true).length };
+  }
+
+  private async sentToday(facilityId: string): Promise<number> {
+    const day = new Date(); day.setUTCHours(day.getUTCHours() + 3); day.setUTCHours(0, 0, 0, 0); day.setUTCHours(day.getUTCHours() - 3); // midnight in Kampala
+    return this.prisma.auditEntry.count({ where: { action: 'messages.broadcast', facilityId, at: { gte: day } } });
+  }
+
+  async broadcastAudience(user: AuthUser, facilityId: string): Promise<BroadcastAudienceWire> {
+    requireRole(user, facilityId, CARE_ROLES);
+    const f = await this.prisma.facility.findUnique({ where: { id: facilityId }, select: { name: true } });
+    if (!f) throw new NotFoundException('Facility not found');
+    const a = await this.audience(facilityId);
+    return { facilityId, facilityName: f.name, total: a.total, willReceive: a.will.length, noConsent: a.noConsent, noPhone: a.noPhone, sentToday: await this.sentToday(facilityId), dailyLimit: BROADCASTS_PER_DAY, mode: smsMode() };
+  }
+
+  /**
+   * One text to every mother at the nurse's facility who has a phone and agreed to texts. The words are the nurse's own, with
+   * the clinical-word blocker (rule 3) and the facility name in front; there is no name or detail per mother. Mothers who
+   * did not agree get nothing and no record. At most three a day per facility. Replaying the same request sends nothing twice.
+   */
+  async broadcast(user: AuthUser, req: BroadcastRequest): Promise<BroadcastResponse> {
+    requireRole(user, req.facilityId, CARE_ROLES);
+    const blocked = findBlockedSmsWord(req.text);
+    if (blocked) throw new UnprocessableEntityException(`A text message cannot carry medical details. Take out "${blocked}" and try again`);
+    const prefix = `broadcast:${req.idemKey}:`;
+    const f = await this.prisma.facility.findUniqueOrThrow({ where: { id: req.facilityId }, select: { name: true } });
+    const text = TEMPLATES.custom(f.name, req.text.trim());
+    const a = await this.audience(req.facilityId);
+
+    const done = await this.prisma.notification.count({ where: { idemKey: { startsWith: prefix } } });
+    if (done > 0) return { sent: done, notSent: a.total - done, text, mode: smsMode() }; // a replay
+
+    if ((await this.sentToday(req.facilityId)) >= BROADCASTS_PER_DAY) throw new HttpException(`This facility has already sent ${BROADCASTS_PER_DAY} texts to everyone today. Try again tomorrow.`, 429);
+    if (a.will.length === 0) throw new UnprocessableEntityException('No mother here has a phone number and has agreed to texts');
+    await this.prisma.$transaction((tx) => this.audit.append(tx, { actorId: user.id, facilityId: req.facilityId, action: 'messages.broadcast', entity: 'facility', entityId: req.facilityId, detail: { recipients: a.will.length } }));
+
+    // One small transaction per mother, a few at a time: a slow link never holds one long transaction, and a retry is safe.
+    const queue = [...a.will];
+    const worker = async () => {
+      for (let m = queue.shift(); m; m = queue.shift()) {
+        await this.prisma.$transaction((tx) => this.notify.send(tx, {
+          facilityId: req.facilityId, motherId: m.id, channel: 'SMS', recipient: m.phone!, recipientLabel: 'Mother',
+          templateCode: 'MANUAL_BROADCAST', body: text, idemKey: `${prefix}${m.id}`,
+        }));
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    return { sent: a.will.length, notSent: a.total - a.will.length, text, mode: smsMode() };
   }
 
   /** Who can be texted, with whether each agreed to SMS. For the compose box. */

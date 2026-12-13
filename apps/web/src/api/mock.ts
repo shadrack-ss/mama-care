@@ -1,4 +1,4 @@
-import { evaluate, normalizePhone, phoneKey, type MotherProfileWire, type FamilyViewWire, type LoginResponse, type ReferralPayloadWire } from "@mama-care/shared";
+import { BROADCASTS_PER_DAY, evaluate, findBlockedSmsWord, normalizePhone, phoneKey, type MotherProfileWire, type FamilyViewWire, type LoginResponse, type ReferralPayloadWire } from "@mama-care/shared";
 import type {
   AccessWire, MotherSummaryWire, FlagDetailWire, TimelineEntryWire, AdminUserWire, AuditEntryWire, ChainWire, DuplicateCandidateWire, MessageWire, MotherWire, ReferralWire, SessionWire } from "@mama-care/shared";
 import { pregnancySmsSchedule, smsMessages } from "../data";
@@ -51,6 +51,8 @@ interface Db {
   /** What the edit form shows beyond the mother's list row: kin, identifiers, her yes to texts. */
   profiles?: Record<string, MotherProfileWire>;
   community?: MemCommunity;
+  /** Texts to everyone sent today, newest key = day. */
+  broadcasts?: { at: number; facilityId: string; idemKey: string; sent: number; notSent: number; text: string }[];
   mothers: MotherWire[]; referrals: StoredReferral[]; messages?: MessageWire[];
   users?: AdminUserWire[]; chains?: Record<string, ChainWire>; audit?: AuditEntryWire[];
   flags?: StoredFlag[]; events?: (TimelineEntryWire & { motherId: string })[];
@@ -507,6 +509,32 @@ export const mockWireApi: WireApi = {
   async communityReadNotices() { await wait(); const db = load(); cReadNotices(comm(db), whoAmI()); save(db); },
   async communityReports() { await wait(); return cReports(comm(load()), whoAmI()); },
   async communityModerate(type, id, req) { await wait(); const db = load(); const w = whoAmI(); cModerate(comm(db), w, type, id, req, clock()); log(db, `Community ${req.action.toLowerCase()}`, id); save(db); },
+  async broadcastAudience(facilityId) {
+    await wait();
+    const db = load();
+    const mine = db.mothers; // the mock holds one facility's mothers
+    const withPhone = mine.filter((m) => !!m.phone);
+    const dayStart = clock() - (clock() % 86_400_000);
+    return {
+      facilityId, facilityName: facilities.find((f) => f.id === facilityId)?.name ?? "Facility", total: mine.length, willReceive: withPhone.length, noConsent: 0, noPhone: mine.length - withPhone.length,
+      sentToday: (db.broadcasts ?? []).filter((b) => b.facilityId === facilityId && b.at >= dayStart).length, dailyLimit: BROADCASTS_PER_DAY, mode: "mock" as const,
+    };
+  },
+  async broadcast(req) {
+    await wait();
+    const db = load();
+    const done = db.broadcasts?.find((b) => b.idemKey === req.idemKey);
+    const facility = facilities.find((f) => f.id === req.facilityId)?.name ?? "the clinic";
+    const text = `MamaCare (${facility}): ${req.text.trim()}`;
+    if (done) return { sent: done.sent, notSent: done.notSent, text, mode: "mock" as const };
+    const blocked = findBlockedSmsWord(req.text);
+    if (blocked) throw new Error(`A text message cannot carry medical details. Take out "${blocked}" and try again`);
+    const a = await this.broadcastAudience(req.facilityId);
+    if (a.sentToday >= a.dailyLimit) throw new Error(`This facility has already sent ${a.dailyLimit} texts to everyone today. Try again tomorrow.`);
+    (db.broadcasts ??= []).push({ at: clock(), facilityId: req.facilityId, idemKey: req.idemKey, sent: a.willReceive, notSent: a.total - a.willReceive, text });
+    log(db, "Texted all mothers", `${a.willReceive} mothers`); save(db);
+    return { sent: a.willReceive, notSent: a.total - a.willReceive, text, mode: "mock" as const };
+  },
   async messageRecipients(motherId) {
     await wait();
     const m = load().mothers.find((x) => x.id === motherId);

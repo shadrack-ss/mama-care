@@ -1,6 +1,7 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import type {
   AccessEmergencyRequest,
+  BroadcastRequest,
   AccessGrantRequest,
   AccessRequestRequest,
   SendMessageRequest,
@@ -31,6 +32,19 @@ export class MothersController {
   @Get('mothers')
   list(@CurrentUser() user: AuthUser) {
     return this.mothers.list(user);
+  }
+
+  /** Who a text to everyone at a facility would reach. */
+  @Get('messages/audience')
+  audience(@CurrentUser() user: AuthUser, @Query('facilityId', ParseUUIDPipe) facilityId: string) {
+    return this.messaging.broadcastAudience(user, facilityId);
+  }
+
+  /** One text to every mother at the facility who agreed to texts. */
+  @Post('messages/broadcast')
+  @HttpCode(200)
+  broadcast(@CurrentUser() user: AuthUser, @Body(new ContractBody('POST /messages/broadcast')) body: BroadcastRequest) {
+    return this.messaging.broadcast(user, body);
   }
 
   /** The editable fields of one mother, for the edit form. */

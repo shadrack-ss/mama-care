@@ -1,4 +1,5 @@
 import { Injectable, Logger, Module } from '@nestjs/common';
+import { SMS_BLOCKED } from '@mama-care/shared';
 import { uuidv7 } from 'uuidv7';
 import type { Tx } from '../mothers/types';
 import { PrismaService } from '../prisma/prisma.service';
@@ -30,7 +31,7 @@ export interface OutboundMessage {
 }
 
 /** Words that must never appear in an SMS or push body (MSG-11): no conditions, results or risk. */
-const BANNED = /\b(anaemi|anemi|haemoglobin|hemoglobin|\bhb\b|pressure|pre-?eclampsia|eclampsia|sickle|hiv|syphilis|positive|risk|high-risk|flag|diagnos|bleed|haemorrhage|stillbirth)/i;
+const BANNED = SMS_BLOCKED;
 
 /**
  * The single sender for every message (MSG-1, SDD 7.2). For the demo the provider is a mock:

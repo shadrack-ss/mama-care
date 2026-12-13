@@ -40,3 +40,12 @@ it('handles look like Mama-1234', () => {
   expect(HANDLE_RE.test('Mama-4821')).toBe(true);
   expect(HANDLE_RE.test('Agnes')).toBe(false);
 });
+
+import { findBlockedSmsWord } from './sms';
+describe('the SMS word blocker', () => {
+  it('names the word to take out and lets ordinary notices through', () => {
+    expect(findBlockedSmsWord('Your haemoglobin result is ready')).toBe('haemoglobin');
+    expect(findBlockedSmsWord('Blood pressure check on Monday')).toBe('pressure');
+    expect(findBlockedSmsWord('Clinic is open this Tuesday. Please bring your card.')).toBeNull();
+  });
+});

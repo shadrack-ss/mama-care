@@ -114,6 +114,8 @@ export function httpWireApi(baseUrl: string): WireApi {
       if (type === "POST") await post("POST /community/posts/:id/moderate", `/community/posts/${e(id)}/moderate`, req);
       else await post("POST /community/replies/:id/moderate", `/community/replies/${e(id)}/moderate`, req);
     },
+    broadcastAudience: (facilityId) => call("GET /messages/audience", `/messages/audience?facilityId=${e(facilityId)}`),
+    broadcast: (req) => post("POST /messages/broadcast", "/messages/broadcast", req),
     messageRecipients: (motherId) => call("GET /mothers/:id/recipients", `/mothers/${e(motherId)}/recipients`),
     sendMessage: (motherId, req) => post("POST /mothers/:id/messages", `/mothers/${e(motherId)}/messages`, req),
     listMessages: (motherId) => call("GET /mothers/:id/messages", `/mothers/${e(motherId)}/messages`),

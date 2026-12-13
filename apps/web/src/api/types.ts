@@ -1,4 +1,5 @@
 import type {
+  BroadcastAudienceWire, BroadcastRequest, BroadcastResponse,
   MotherProfileWire, UpdateMotherRequest,
   CommunityMeWire, CommunityNoticesWire, CommunityPostPageWire, CommunityPostWire, CommunityReplyWire, CommunityReportItemWire, CommunityRoomWire, CommunityThreadWire, CommunityCheckResponse, CreatePostRequest, CreateReplyRequest, ModerateRequest, ReportRequest,
   MessageRecipientWire, SendMessageRequest, AccessEmergencyRequest, AccessGrantRequest, AccessListItemWire, AccessRequestRequest, AccessRequestResponse, AccessWire, FamilyAccessResponse, MotherSummaryWire, SharedRecordWire,
@@ -98,6 +99,10 @@ export interface Api {
   /** Staff only. */
   communityReports(): Promise<CommunityReportItemWire[]>;
   communityModerate(type: "POST" | "REPLY", id: string, req: ModerateRequest): Promise<void>;
+  /** Who one text to everyone at a facility would reach. */
+  broadcastAudience(facilityId: string): Promise<BroadcastAudienceWire>;
+  /** One text to every mother at the facility who has a phone and agreed to texts. */
+  broadcast(req: BroadcastRequest): Promise<BroadcastResponse>;
   /** Who can be texted about this mother, and whether they agreed to SMS. */
   messageRecipients(motherId: string): Promise<MessageRecipientWire[]>;
   /** A nurse or doctor texts the mother or a next of kin. Nothing clinical is accepted. */

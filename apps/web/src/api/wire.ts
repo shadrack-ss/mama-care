@@ -1,4 +1,5 @@
 import type {
+  BroadcastAudienceWire, BroadcastRequest, BroadcastResponse,
   MotherProfileWire, UpdateMotherRequest,
   CommunityMeWire, CommunityNoticesWire, CommunityPostPageWire, CommunityPostWire, CommunityReplyWire, CommunityReportItemWire, CommunityRoomWire, CommunityThreadWire, CommunityCheckResponse, CreatePostRequest, CreateReplyRequest, ModerateRequest, ReportRequest,
   MessageRecipientWire, SendMessageRequest, AccessEmergencyRequest, AccessGrantRequest, AccessListItemWire, AccessRequestRequest, AccessRequestResponse, AccessWire, FamilyAccessResponse, MotherSummaryWire, SharedRecordWire,
@@ -50,6 +51,8 @@ export interface WireApi {
   /** Staff only. */
   communityReports(): Promise<CommunityReportItemWire[]>;
   communityModerate(type: "POST" | "REPLY", id: string, req: ModerateRequest): Promise<void>;
+  broadcastAudience(facilityId: string): Promise<BroadcastAudienceWire>;
+  broadcast(req: BroadcastRequest): Promise<BroadcastResponse>;
   messageRecipients(motherId: string): Promise<MessageRecipientWire[]>;
   sendMessage(motherId: string, req: SendMessageRequest): Promise<MessageWire>;
   resetDemo(): Promise<{ ok: true }>;
@@ -157,6 +160,7 @@ export function adaptApi(w: WireApi): Api {
     communityReport: (t, id, r) => w.communityReport(t, id, r), communityCheck: (text) => w.communityCheck(text),
     communityNotices: () => w.communityNotices(), communityReadNotices: () => w.communityReadNotices(),
     communityReports: () => w.communityReports(), communityModerate: (t, id, r) => w.communityModerate(t, id, r),
+    broadcastAudience: (id) => w.broadcastAudience(id), broadcast: (r) => w.broadcast(r),
     messageRecipients: (motherId) => w.messageRecipients(motherId),
     sendMessage: (motherId, req) => w.sendMessage(motherId, req),
     resetDemo: async () => { await w.resetDemo(); },
