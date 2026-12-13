@@ -288,7 +288,7 @@ button.rd-list__item:hover { background: #fafcfe; }
 /* ---------- responsive ---------- */
 @media (max-width: 1100px) {
   .rd-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .rd-grid-2 { grid-template-columns: 1fr; }
+  .rd-grid-2 { grid-template-columns: minmax(0, 1fr); }
   .rd-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rd-steps { grid-template-columns: repeat(2, 1fr); }
   .rd-l-cards--4 { grid-template-columns: repeat(2, 1fr); }
@@ -297,9 +297,14 @@ button.rd-list__item:hover { background: #fafcfe; }
   .rd-shell { grid-template-columns: 1fr; }
   .rd-side { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; }
   .rd-brand { padding: 0 8px 0 0; }
-  .rd-nav { display: flex; overflow-x: auto; gap: 4px; flex: 1; }
-  .rd-nav button { width: auto; white-space: nowrap; }
-  .rd-side__foot { display: none; }
+  /* The tab row scrolls inside its own box; without contain it sets the page width (693px on a 390px phone). */
+  .rd-shell { overflow-x: clip; }
+  .rd-nav { order: 3; display: flex; overflow-x: auto; gap: 4px; flex: 1 0 100%; min-width: 0; contain: inline-size; scrollbar-width: none; }
+  .rd-nav::-webkit-scrollbar { display: none; }
+  .rd-nav button { width: auto; flex: none; white-space: nowrap; }
+  /* Keep the avatar and Sign out on phones; hide the long facility text. */
+  .rd-side__foot { display: flex; margin: 0 0 0 auto; }
+  .rd-side__foot .rd-facility, .rd-side__foot .rd-user > div { display: none; }
   .rd-top { position: static; flex-wrap: wrap; padding: 12px 16px; }
   .rd-search { width: 100%; }
   .rd-top__right { width: 100%; margin-left: 0; }
@@ -311,7 +316,7 @@ button.rd-list__item:hover { background: #fafcfe; }
   .rd-profile__actions { grid-column: 1 / -1; }
 }
 @media (max-width: 520px) {
-  .rd-stats { grid-template-columns: 1fr; }
+  .rd-stats { grid-template-columns: minmax(0, 1fr); }
   .rd-actions { grid-template-columns: 1fr; }
 }
 
@@ -899,4 +904,11 @@ button.rd-list__item:hover { background: #fafcfe; }
   .rd-hero-status--static > .rd-btn, .rd-hero-status--static > .rd-chip { grid-column: 1 / -1; justify-self: start; }
   .rd-actions-bar { position: sticky; bottom: 0; padding: 10px 0; background: var(--rd-bg); }
   .rd-actions-bar .rd-btn--lg { flex: 1; }
+}
+
+/* Phones and tablets: let grid columns and their children shrink, so a wide table scrolls inside its card
+   instead of stretching the page. */
+@media (max-width: 860px) {
+  .rd-main, .rd-content, .rd-content > *, .rd-page, .rd-page > *, .rd-grid-2 > *, .rd-side-stack, .rd-stats > * { min-width: 0; }
+  .rd-stats--3 { grid-template-columns: minmax(0, 1fr); }
 }
