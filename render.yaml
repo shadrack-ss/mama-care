@@ -24,7 +24,8 @@ services:
       - { key: EGOSMS_PASSWORD, sync: false }
       - { key: EGOSMS_SENDER_ID, value: "MamaCare" }
       - { key: SMS_ALLOWLIST, sync: false } # demo: the only numbers that receive a real SMS
-      - { key: RUN_WORKER, value: "true" } # the API runs the escalation worker itself; a separate worker service is then optional
+      - { key: RUN_WORKER, value: "true" }
+      - { key: REMINDERS_ENABLED, value: "true" } # visit reminders; the allow-list still limits who gets a real text in a demo # the API runs the escalation worker itself; a separate worker service is then optional
   - type: worker
     name: mama-care-worker
     runtime: node

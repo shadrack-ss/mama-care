@@ -272,9 +272,16 @@ export class ReferralService {
     throw new Error('Could not allocate a referral reference code');
   }
 
+  /** The mother can stop referral updates to her next of kin in her app ("Stop sharing"). Missing row = shared. */
+  private async kinSharingStopped(tx: Tx, motherId: string): Promise<boolean> {
+    const s = await tx.familySharing.findUnique({ where: { motherId } });
+    return !!s && !s.referral;
+  }
+
   /** Next of kin hear that she was referred and where, never why (MSG-13). Consent is re-read now (MSG-10). */
   private async notifyKin(tx: Tx, motherId: string, facilityId: string, referralId: string, toName: string, code: string) {
     const kin = await tx.nextOfKin.findMany({ where: { motherId }, include: { consents: { where: { purpose: 'SMS_KIN' }, orderBy: { grantedAt: 'desc' } } } });
+    const stopped = await this.kinSharingStopped(tx, motherId);
     for (const k of kin) {
       const c = k.consents[0];
       const consented = !!c && c.granted && !c.revokedAt;
@@ -288,7 +295,7 @@ export class ReferralService {
         templateCode: 'KIN_REFERRED',
         body: TEMPLATES.kinReferred(toName, code),
         idemKey: `${referralId}:kin:${k.id}`,
-        ...(consented ? {} : { suppressedReason: 'No SMS consent recorded for this next of kin' }),
+        ...(stopped ? { suppressedReason: 'The mother chose not to share referral updates' } : consented ? {} : { suppressedReason: 'No SMS consent recorded for this next of kin' }),
       });
     }
   }
@@ -313,7 +320,11 @@ export class ReferralService {
   async arrive(user: AuthUser, id: string): Promise<ReferralWire> {
     const r = await this.one(id);
     requireRole(user, r.toFacilityId, CARE_ROLES);
-    await this.moveTo(id, 'ARRIVED', user.id, async () => undefined);
+    await this.moveTo(id, 'ARRIVED', user.id, async (tx) => {
+      // Next of kin hear that she has arrived (facility and code only), if she agreed to share referral updates.
+      const to = await tx.facility.findUniqueOrThrow({ where: { id: r.toFacilityId }, select: { name: true } });
+      await this.notifyKinWith(tx, r.episode.motherId, r.toFacilityId, id, 'KIN_ARRIVED', TEMPLATES.kinArrived(to.name, r.referenceCode));
+    });
     return this.wire(id);
   }
 
@@ -398,13 +409,14 @@ export class ReferralService {
 
   private async notifyKinWith(tx: Tx, motherId: string, facilityId: string, referralId: string, templateCode: string, body: string) {
     const kin = await tx.nextOfKin.findMany({ where: { motherId }, include: { consents: { where: { purpose: 'SMS_KIN' }, orderBy: { grantedAt: 'desc' } } } });
+    const stopped = await this.kinSharingStopped(tx, motherId);
     for (const k of kin) {
       const c = k.consents[0];
       const consented = !!c && c.granted && !c.revokedAt;
       await this.notify.send(tx, {
         facilityId, referralId, motherId, channel: 'SMS', recipient: k.phone, recipientLabel: 'Next of kin', templateCode, body,
         idemKey: `${referralId}:${templateCode}:${k.id}`,
-        ...(consented ? {} : { suppressedReason: 'No SMS consent recorded for this next of kin' }),
+        ...(stopped ? { suppressedReason: 'The mother chose not to share referral updates' } : consented ? {} : { suppressedReason: 'No SMS consent recorded for this next of kin' }),
       });
     }
   }

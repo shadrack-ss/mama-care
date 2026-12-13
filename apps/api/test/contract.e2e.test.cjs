@@ -762,6 +762,8 @@ test('real SMS: queued after commit, only to allow-listed numbers, retried with 
     const doctor = await login('NAK-001');
     const mothers = await call('GET', '/mothers', nurse.accessToken);
     const harriet = mothers.body.find((m) => m.name === 'Nakato Harriet');
+    // She shares referral updates with her next of kin (an earlier test may have switched that off, and the rule is respected).
+    await prisma.familySharing.upsert({ where: { motherId: harriet.id }, create: { motherId: harriet.id, referral: true, facility: true, urgency: true, instructions: true, reminders: true }, update: { referral: true } });
     const ref = (await call('POST', '/referrals', nurse.accessToken, { id: uuidv7(), idemKey: uuidv7(), motherId: harriet.id, fromFacilityId: nurse.session.memberships[0].facilityId, toFacilityId: doctor.session.memberships[0].facilityId, reason: 'SMS test', urgency: 'URGENT', createdAt: now() })).body;
 
     // 1. The kin SMS is queued for the allow-listed number only; the other kin is logged as before. Nothing leaves yet.
@@ -982,4 +984,97 @@ test('contract: another facility reads her record with her consent, a next of ki
   assert.equal((await call('POST', `/mothers/${mum.id}/access/grant`, doctor.accessToken, { challengeId: c.body.challengeId, code: c.body.demoCode })).status, 401, 'locked after five tries');
   await call('POST', `/mothers/${mum.id}/access/request`, doctor.accessToken, { facilityId: nak, via: 'MOTHER' });
   assert.equal((await call('POST', `/mothers/${mum.id}/access/request`, doctor.accessToken, { facilityId: nak, via: 'MOTHER' })).status, 429, 'at most five requests an hour for one mother');
+});
+
+test('contract: clinic texts to the mother and next of kin, visit reminders, and kin updates that respect her sharing (NOT-8, REM-1)', async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { ReminderWorker } = require('../dist/reminders/reminder.worker');
+  const { NotificationService } = require('../dist/notifications/notification.service');
+  const nurse = await login('KAM-001');
+  const doctor = await login('NAK-001');
+  const kam = nurse.session.memberships[0].facilityId;
+  const nak = doctor.session.memberships[0].facilityId;
+  const mothers = (await call('GET', '/mothers', nurse.accessToken)).body;
+  const harriet = mothers.find((m) => m.name === 'Nakato Harriet');
+  const text = (id, body, who = nurse) => call('POST', `/mothers/${id}/messages`, who.accessToken, body);
+
+  // ---- 1. a nurse texts the mother
+  const ask = { idemKey: uuidv7(), to: 'MOTHER', template: 'VISIT_REMINDER' };
+  assertContract('POST /mothers/:id/messages', 'request', ask);
+  const a = await text(harriet.id, ask);
+  assert.equal(a.status, 200, JSON.stringify(a.body));
+  assertContract('POST /mothers/:id/messages', 'response', a.body);
+  assert.equal(a.body.to, 'Mother');
+  assert.equal(a.body.status, 'SENT');
+  assert.match(a.body.text, /^Mama Care: you have a clinic visit at Kamwokya HC III on /);
+  assert.equal((await text(harriet.id, ask)).body.id, a.body.id, 'the same request twice sends one text');
+
+  // ---- 2. only approved wordings, never anything clinical
+  for (const bad of ['Your blood pressure is high, come in', 'Your HIV result is ready', 'Please come, you are at high risk']) {
+    const r = await text(harriet.id, { idemKey: uuidv7(), to: 'MOTHER', template: 'CUSTOM', text: bad });
+    assert.equal(r.status, 422, bad);
+  }
+  const ok = await text(harriet.id, { idemKey: uuidv7(), to: 'MOTHER', template: 'CUSTOM', text: 'Please bring your clinic card' });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.text, 'Mama Care (Kamwokya HC III): Please bring your clinic card');
+  for (const bad of [{ to: 'KIN' }, { to: 'MOTHER', template: 'CUSTOM' }, { to: 'MOTHER', template: 'COME_TO_CLINIC', text: 'x' }, { to: 'MOTHER', kinId: uuidv7() }, { to: 'MOTHER', template: 'CUSTOM', text: 'x'.repeat(141) }]) {
+    assert.equal((await text(harriet.id, { idemKey: uuidv7(), template: 'COME_TO_CLINIC', ...bad })).status, 400, JSON.stringify(bad));
+  }
+
+  // ---- 3. to a next of kin: consent decides; a kin who did not agree is recorded as not sent
+  const kins = (await call('POST', '/mothers/lookup', doctor.accessToken, { identifier: harriet.careId })).body[0].consenters.filter((c) => c.role === 'KIN');
+  const toKin = await text(harriet.id, { idemKey: uuidv7(), to: 'KIN', kinId: kins[0].kinId, template: 'COME_TO_CLINIC' });
+  assert.equal(toKin.status, 200, JSON.stringify(toKin.body));
+  assert.equal(toKin.body.to, 'Next of kin');
+  assert.equal(toKin.body.status, 'SENT');
+  assert.match(toKin.body.text, /ask your family member to come to Kamwokya HC III/);
+  const noConsent = await prisma.consent.findFirst({ where: { purpose: 'SMS_KIN', granted: false, nextOfKinId: { not: null } } });
+  assert.ok(noConsent, 'the seed has a next of kin who did not agree');
+  const refused = await text(noConsent.motherId, { idemKey: uuidv7(), to: 'KIN', kinId: noConsent.nextOfKinId, template: 'CALL_CLINIC' });
+  assert.equal(refused.status, 200);
+  assert.equal(refused.body.status, 'SUPPRESSED');
+  assert.match(refused.body.reason, /No SMS consent/);
+
+  // ---- 4. only her own facility's staff; a limit per day; an audit trail without the text
+  assert.equal((await text(harriet.id, { idemKey: uuidv7(), to: 'MOTHER', template: 'COME_TO_CLINIC' }, doctor)).status, 403, 'not another facility');
+  const target = mothers.find((m) => m.phone && m.id !== harriet.id);
+  const codes = [];
+  for (let i = 0; i < 12; i++) codes.push((await text(target.id, { idemKey: uuidv7(), to: 'MOTHER', template: 'COME_TO_CLINIC' })).status);
+  assert.ok(codes.includes(429) && codes.filter((c) => c === 200).length === 10, `ten a day, then refused: ${codes}`);
+  const audit = await prisma.auditEntry.findMany({ where: { action: 'mother.message_sent', entityId: harriet.id } });
+  assert.ok(audit.length >= 2 && audit.every((x) => !JSON.stringify(x.detail).includes('clinic card')), 'the text itself is not in the audit');
+
+  // ---- 5. visit reminders: day-of text to her, kin hear before and after only, never in quiet hours, never twice
+  const reminders = new ReminderWorker(prisma, new NotificationService(prisma));
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Kampala', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const tenAm = new Date(`${today}T10:00:00+03:00`);
+  assert.equal(await reminders.tick(new Date(`${today}T22:30:00+03:00`)), 0, 'nothing at night');
+  assert.equal(await reminders.tick(new Date(`${today}T05:00:00+03:00`)), 0, 'nothing before seven');
+  await prisma.familySharing.upsert({ where: { motherId: harriet.id }, create: { motherId: harriet.id, referral: true, facility: true, urgency: true, instructions: true, reminders: false }, update: { reminders: false } });
+  const n = await reminders.tick(tenAm);
+  assert.ok(n > 0, 'reminders went out');
+  const rows = await prisma.notification.findMany({ where: { templateCode: { startsWith: 'REMINDER_' } } });
+  assert.ok(rows.some((r) => r.templateCode === 'REMINDER_DAY') && rows.some((r) => r.templateCode === 'REMINDER_MISSED'), 'due today and missed visits');
+  assert.ok(!rows.some((r) => r.templateCode === 'REMINDER_DAY_KIN'), 'the morning-of text is for her only');
+  assert.ok(rows.some((r) => r.templateCode === 'REMINDER_MISSED_KIN'), 'kin who agreed hear about a missed visit');
+  assert.ok(!rows.some((r) => r.motherId === harriet.id && r.recipientLabel === 'Next of kin'), 'she stopped reminders to her next of kin');
+  for (const r of rows) assert.ok(!/Harriet|pressure|haemoglobin/i.test(r.body) && r.body.includes('Kamwokya HC III') || r.body.startsWith('Mama Care:'), 'facility and a date only');
+  const before = await prisma.notification.count({ where: { templateCode: { startsWith: 'REMINDER_' } } });
+  await reminders.tick(tenAm);
+  assert.equal(await prisma.notification.count({ where: { templateCode: { startsWith: 'REMINDER_' } } }), before, 'a second run repeats nothing');
+
+  // ---- 6. next of kin hear that she arrived, and only if she shares referral updates
+  await prisma.familySharing.update({ where: { motherId: harriet.id }, data: { referral: true } });
+  const mk = async () => (await call('POST', '/referrals', nurse.accessToken, { id: uuidv7(), idemKey: uuidv7(), motherId: harriet.id, fromFacilityId: kam, toFacilityId: nak, reason: 'Kin update test', urgency: 'URGENT', createdAt: now() })).body;
+  const r1 = await mk();
+  await call('POST', `/referrals/${r1.id}/acknowledge`, doctor.accessToken, {});
+  assert.equal((await call('POST', `/referrals/${r1.id}/arrive`, doctor.accessToken, {})).status, 200);
+  const arrived = await prisma.notification.findMany({ where: { referralId: r1.id, templateCode: 'KIN_ARRIVED' } });
+  assert.ok(arrived.length >= 1 && arrived.some((x) => x.deliveryStatus === 'SENT'), 'kin who agreed are told');
+  assert.ok(arrived.every((x) => x.body.includes(r1.referenceCode) && !x.body.includes('Harriet')), 'facility and code only');
+  await prisma.familySharing.update({ where: { motherId: harriet.id }, data: { referral: false } });
+  const r2 = await mk();
+  const quiet = await prisma.notification.findMany({ where: { referralId: r2.id, templateCode: 'KIN_REFERRED' } });
+  assert.ok(quiet.length >= 1 && quiet.every((x) => x.deliveryStatus === 'SUPPRESSED' && /chose not to share/.test(x.suppressedReason)), 'she stopped sharing: no text goes to kin');
+  await prisma.familySharing.update({ where: { motherId: harriet.id }, data: { referral: true, reminders: true } });
 });

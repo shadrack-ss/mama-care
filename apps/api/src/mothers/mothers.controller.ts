@@ -3,6 +3,7 @@ import type {
   AccessEmergencyRequest,
   AccessGrantRequest,
   AccessRequestRequest,
+  SendMessageRequest,
   RecordContactRequest,
   RecordDeliveryRequest,
   RecordObservationRequest,
@@ -11,6 +12,7 @@ import type {
 import { CurrentUser, type AuthUser } from '../auth/current-user';
 import { ContractBody } from '../common/zod.pipe';
 import { AccessService } from './access.service';
+import { MessagingService } from './messaging.service';
 import { FlagsService } from './flags.service';
 import { MothersService } from './mothers.service';
 
@@ -22,6 +24,7 @@ export class MothersController {
     private readonly mothers: MothersService,
     private readonly flags: FlagsService,
     private readonly access: AccessService,
+    private readonly messaging: MessagingService,
   ) {}
 
   @Get('mothers')
@@ -141,5 +144,18 @@ export class MothersController {
   @Get('records-access')
   recordsAccess(@CurrentUser() user: AuthUser) {
     return this.access.list(user);
+  }
+
+  /** Who can be texted about this mother, and whether they agreed to SMS. */
+  @Get('mothers/:id/recipients')
+  recipients(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.messaging.recipients(user, id);
+  }
+
+  /** A nurse or doctor texts the mother or a next of kin. Approved wordings; nothing clinical can be sent. */
+  @Post('mothers/:id/messages')
+  @HttpCode(200)
+  sendMessage(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body(new ContractBody('POST /mothers/:id/messages')) body: SendMessageRequest) {
+    return this.messaging.send(user, id, body);
   }
 }

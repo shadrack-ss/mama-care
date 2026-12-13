@@ -950,3 +950,14 @@ button.rd-list__item:hover { background: #fafcfe; }
 .rd-of__visits { width: 100%; border-collapse: collapse; font-size: 14px; } .rd-of__visits th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--rd-muted); padding: 6px 8px; } .rd-of__visits td { padding: 8px; border-top: 1px solid var(--rd-border); vertical-align: top; } .rd-of__visits .rd-chip { margin: 0 4px 4px 0; }
 .rd-of__flags { display: flex; flex-wrap: wrap; gap: 6px; }
 .rd-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* Send a text message */
+.rd-compose { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--rd-border); border-radius: 14px; background: #fff; margin-bottom: 14px; }
+.rd-compose h3 { margin: 0; font-size: 16px; }
+.rd-compose__field { display: grid; gap: 4px; font-size: 13px; font-weight: 600; color: var(--rd-muted); }
+.rd-compose__field small { font-weight: 400; }
+.rd-compose__field select, .rd-compose__field input, .rd-compose__field textarea { font: inherit; padding: 9px 11px; border: 1px solid var(--rd-border); border-radius: 9px; background: #fff; color: var(--rd-ink, inherit); }
+.rd-compose__result { margin: 0; padding: 9px 12px; border-radius: 9px; font-size: 14px; }
+.rd-compose__result.ok { background: var(--rd-green-bg, #e6f6ec); color: var(--rd-green, #146c2e); } .rd-compose__result.bad { background: var(--rd-amber-bg); color: var(--rd-amber); }
+.rd-compose__result em { display: block; font-style: normal; opacity: .85; margin-top: 2px; }
+.rd-of__who label.off { opacity: .55; cursor: not-allowed; }

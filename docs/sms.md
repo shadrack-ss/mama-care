@@ -4,8 +4,9 @@ Mama Care sends its SMS through **EgoSMS (Pahappa Comms)**, the same gateway and
 (`apps/api/src/notifications/egosms.ts`). Push notifications are still recorded only.
 
 ## What is sent
-Referral alerts to the escalation chain, "referred" and "cancelled" messages to consenting next of kin, help requests,
-and the family sign-in code. Every text carries a facility name and a short reference code only, never a name,
+Referral alerts to the escalation chain; "referred", "cancelled" and "arrived" updates to consenting next of kin (only while the
+mother shares referral updates); **visit reminders** to the mother and her consenting next of kin; **texts a nurse or doctor sends by hand**
+(visit reminder, come to the clinic, call the clinic, or a short note); help requests; and the sign-in codes. Every text carries a facility name and a short reference code only, never a name,
 village, diagnosis or result (the sender blocks any body that contains clinical words).
 
 ## Turn it on
@@ -42,3 +43,16 @@ Not built yet: delivery receipts (EgoSMS follow-up codes), inbound `ACK` replies
 1. Set the credentials and `SMS_ALLOWLIST=<your number>`, with `RUN_WORKER=true`.
 2. Register a mother with **your number as a next of kin** (tick SMS consent), then refer her: the "referred" text arrives.
 3. Or invite yourself as staff with your number and add yourself to Nakasero's escalation chain: the alert arrives when it fires.
+
+## Visit reminders
+The worker checks every minute (`REMINDER_POLL_MS`). For each scheduled ANC or postnatal visit: one text to the mother and, if they
+agreed and she shares reminders, her next of kin **the day before or two days before**; one to her only **on the morning**; and one
+to each **after a missed visit** (within 7 days). Nothing between 20:00 and 07:00 Kampala time. Each text is unique per visit,
+kind and person, so a restart never repeats one. Postnatal visits also need her follow-up consent.
+
+Reminders are **on by default** outside demo environments. In a demo environment (synthetic mothers) they are off unless you set
+`REMINDERS_ENABLED=true`; texts still reach only the `SMS_ALLOWLIST` numbers, the rest are recorded as logged.
+
+## Texts sent by hand
+On a mother's page, **Messages**, a nurse or doctor at her facility picks who (her or a next of kin who agreed to SMS) and what to say.
+The server refuses medical words, so nothing about her health can be sent. At most 10 a day per mother.

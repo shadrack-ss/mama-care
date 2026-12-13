@@ -89,6 +89,8 @@ export function httpWireApi(baseUrl: string): WireApi {
     cancelReferral: (id, req) => post("POST /referrals/:id/cancel", `/referrals/${e(id)}/cancel`, req),
     amendReferral: (id, req) => call("PUT /referrals/:id", `/referrals/${e(id)}`, req),
     saveVisit: (motherId, req) => post("POST /mothers/:id/visits", `/mothers/${e(motherId)}/visits`, req),
+    messageRecipients: (motherId) => call("GET /mothers/:id/recipients", `/mothers/${e(motherId)}/recipients`),
+    sendMessage: (motherId, req) => post("POST /mothers/:id/messages", `/mothers/${e(motherId)}/messages`, req),
     listMessages: (motherId) => call("GET /mothers/:id/messages", `/mothers/${e(motherId)}/messages`),
     resetDemo: () => post("POST /admin/demo/reset", "/admin/demo/reset"),
     registerMother: (req) => post("POST /mothers", "/mothers", req),

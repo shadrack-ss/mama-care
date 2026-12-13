@@ -1,5 +1,5 @@
 import type {
-  AccessEmergencyRequest, AccessGrantRequest, AccessListItemWire, AccessRequestRequest, AccessRequestResponse, AccessWire, FamilyAccessResponse, MotherSummaryWire, SharedRecordWire,
+  MessageRecipientWire, SendMessageRequest, AccessEmergencyRequest, AccessGrantRequest, AccessListItemWire, AccessRequestRequest, AccessRequestResponse, AccessWire, FamilyAccessResponse, MotherSummaryWire, SharedRecordWire,
   InviteUserResponse, ResetPassphraseResponse, FamilyDemoAccountWire, FamilyHelpResponse, FamilyReportRequest, FamilyReportResponse, FamilySharingWire, FamilyVerifyResponse, FamilyViewWire,
   AdminDashboardWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest,
   DuplicateCandidateWire, FlagDetailWire, HomeSummaryWire, MessageWire, RecordContactRequest, RecordDeliveryRequest,
@@ -77,6 +77,10 @@ export interface Api {
   /** Observations only; the server computes the flags. */
   saveVisit(motherId: string, req: RecordContactRequest): Promise<MotherDto>;
   listMessages(motherId: string): Promise<MessageDto[]>;
+  /** Who can be texted about this mother, and whether they agreed to SMS. */
+  messageRecipients(motherId: string): Promise<MessageRecipientWire[]>;
+  /** A nurse or doctor texts the mother or a next of kin. Nothing clinical is accepted. */
+  sendMessage(motherId: string, req: SendMessageRequest): Promise<MessageDto>;
   resetDemo(): Promise<void>;
   registerMother(req: RegisterMotherRequest): Promise<MotherDto>;
   duplicateCheck(req: { name: string; village: string; dateOfBirth?: string; estimatedAge?: number; phone?: string }): Promise<DuplicateCandidateWire[]>;

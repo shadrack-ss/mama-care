@@ -344,7 +344,9 @@ This is the core. The engine is domain-agnostic; maternal content travels in the
 | NOT-5 | **No patient detail in any push or SMS**; an automated test asserts the templates contain no name, village, phone or result. | P0 | Partial (templates compliant; the automated assertion to add) |
 | NOT-6 | **Delivery states:** `QUEUED`, `SENT`, `DELIVERED`, `FAILED`, `SUPPRESSED` (no consent or no phone, with the reason). The message log shows these per mother. | P0 | Built (mock) |
 | NOT-7 | **Idempotent sends:** a key per step, recipient and channel prevents duplicates after a worker restart. | P0 | Built |
-| NOT-8 | **Quiet hours:** non-urgent reminders respect quiet hours; referral alerts never do. | P1 | To build |
+| NOT-8 | **Quiet hours:** non-urgent reminders respect quiet hours; referral alerts never do. | P1 | Built for reminders (no texts between 20:00 and 07:00 Kampala); referral alerts ignore it |
+| NOT-12 | **Clinic texts:** a nurse or doctor can text the mother or one of her next of kin from her record: approved wordings (visit reminder, come to the clinic, call the clinic) or a short note of at most 140 characters. Medical words are refused. Only someone who agreed to SMS can be chosen; at most 10 a day per mother; audited without the text. | P1 | Built (contract v2.8) |
+| NOT-13 | **Next-of-kin updates:** consenting next of kin are told when she is referred, when it is cancelled and when she arrives (facility and code only), but only while she shares referral updates (her app: Stop sharing). | P1 | Built |
 | NOT-9 | **Templates** (§17.5) in English and Luganda with variables; edited by an administrator; changes are versioned. | P1 | To build |
 | NOT-10 | **Failure handling:** a failed SMS retries with backoff and surfaces on the admin dashboard; a failed push falls back to SMS. | P1 | To build |
 | NOT-11 | **iOS note:** web push on iOS works only after "Add to Home Screen"; the install prompt explains this. | P1 | To build |
@@ -353,10 +355,10 @@ This is the core. The engine is domain-agnostic; maternal content travels in the
 
 | ID | Requirement | Pri | Status |
 |---|---|---|---|
-| REM-1 | **Scheduler** (worker job) creates reminders for upcoming ANC and postnatal contacts, missed contacts and pending results. | P1 | To build |
-| REM-2 | Recipients: the **mother** and **next of kin who consented**; a reminder to a recipient without consent is `SUPPRESSED` and logged. | P1 | To build |
-| REM-3 | **Policy** (admin): lead times (for example 2 days and 2 hours before), missed-contact follow-up (+1 day, +3 days), languages, quiet hours. | P1 | To build |
-| REM-4 | Reminder text is short, kind, without clinical detail (§17.5). | P1 | To build |
+| REM-1 | **Scheduler** (worker job) creates reminders for upcoming ANC and postnatal contacts and missed contacts: the day before or two days before, the morning of the visit (mother only), and after a missed visit within a week. Once per visit and person. | P1 | Built (contract v2.8; on by default outside demo environments, `REMINDERS_ENABLED=true` in a demo) |
+| REM-2 | Recipients: the **mother** and **next of kin who consented** and whom she lets hear reminders (her sharing choice); postnatal reminders also need her follow-up consent. Someone who did not agree is never texted. | P1 | Built |
+| REM-3 | **Policy** (admin): lead times (for example 2 days and 2 hours before), missed-contact follow-up (+1 day, +3 days), languages, quiet hours. | P1 | Partial (fixed rules in code: 1 to 2 days before, the morning, missed within 7 days, no texts 20:00 to 07:00 Kampala; admin screen to build) |
+| REM-4 | Reminder text is short, kind, without clinical detail (§17.5). | P1 | Built (English; Luganda to translate and verify) |
 | REM-5 | **Staff follow-up list** (the "Follow-up inbox"): missed contacts and unreached mothers, with a one-tap call and a way to log the outcome. | P1 | Partial (inbox screen exists on local data) |
 | REM-6 | A mother can **reply** to a reminder (for example "1 = I will come, 2 = I cannot"); replies update the contact status. | P2 | To build |
 

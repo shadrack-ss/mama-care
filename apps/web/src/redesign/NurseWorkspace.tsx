@@ -10,6 +10,7 @@ import { discardPendingReferral, updatePendingReferral, type useSync } from "../
 import { Icon, type IconName } from "./Icon";
 import { DeliveryForm, FlagReview, ReferralsList, SyncCentre } from "./NurseScreens";
 import { ReferForm } from "./ReferForm";
+import { MessageComposer } from "./MessageComposer";
 import { OtherFacility, SharedRecordView } from "./OtherFacility";
 import { ReferralStatus } from "./ReferralStatus";
 import { RegisterForm } from "./RegisterForm";
@@ -579,6 +580,7 @@ function MotherProfile({ mother: m, tab, referrals, onTab, onBack, onVisit, onRe
           </div>
         ))}
 
+        {tab === "messages" && <div className="rd-card__body"><MessageComposer motherId={m.id} firstName={m.name.split(" ")[0]!} /></div>}
         {tab === "messages" && (
           msgQ.isPending ? <div className="rd-empty">Loading…</div> : (msgQ.data ?? []).length === 0 ? <div className="rd-empty">No messages sent for this mother yet.</div> : (
             <div className="rd-table-wrap">

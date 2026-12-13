@@ -1,4 +1,4 @@
-# API contract (v2.7)
+# API contract (v2.8)
 
 **The source of truth is `packages/shared/src/contract.ts`** (zod schemas and the `ROUTES` registry). This file explains it. If they disagree, the schema wins and this file is fixed in the same PR. v2 reshapes the contract around a real server after the backend owner's review: it is database-shaped, not screen-shaped.
 
@@ -54,6 +54,8 @@ There is **no device approval**: the administrator already controls who can acce
 | `GET /home/summary` **(schema)** | `{ counts: { dueToday, overdue, flagged }, referralInProgress?, today[] }`. The phone's own "unsent" count is local and not part of this | demo |
 | `GET /mothers/:id/timeline` **(schema)** | Referrals, ANC contacts, flags, reminders, delivery | later |
 | `GET /mothers/:id/messages` **(schema)** | Message log with status; `SUPPRESSED` when consent is missing | later |
+| `POST /mothers/:id/messages` **(schema)** | **v2.8.** A nurse or doctor at her own facility texts the mother or a next of kin: `{ idemKey, to: "MOTHER" \| "KIN", kinId?, template: "VISIT_REMINDER" \| "COME_TO_CLINIC" \| "CALL_CLINIC" \| "CUSTOM", text?, visitOn? }`. `text` only with `CUSTOM` (at most 140 characters). Medical words are refused with 422 (the SMS sender blocks them: CLAUDE.md rule 3). Someone who did not agree to SMS is recorded as `SUPPRESSED` with the reason. At most 10 a day per mother (429). Idempotent on `idemKey`. Returns the message-log entry | demo |
+| `GET /mothers/:id/recipients` **(schema)** | **v2.8.** Who can be texted about her (her and each next of kin) with masked phones and whether they agreed to SMS | demo |
 
 `motherWire` is shaped like the database (see `contract.ts`): `latestBp` is `{ systolic, diastolic } | null`, `latestHb` is `{ value | null, status } | null` (a missing result is a status, never a blank), `risk` is `NONE | ELEVATED | HIGH`, `phone`, `bloodGroup` and `kin` are nullable, `edd` is an ISO date. The web adapter formats these for display.
 
@@ -173,6 +175,7 @@ Always private, whatever she shares: diagnoses, test results, mood answers, addr
 
 ## Change log
 
+- v2.8: **clinic texts and reminders.** `POST /mothers/:id/messages`, `GET /mothers/:id/recipients`. The worker sends visit reminders to the mother and consenting next of kin (`docs/sms.md`). Next-of-kin referral texts (referred, cancelled, arrived) now respect her sharing choice.
 - v2.7: **records from another facility, with consent.** `motherSummaryWire` gains `consenters` (masked phone hints) and `access`. New routes `/mothers/:id/access/{request,grant,emergency}`, `GET /mothers/:id/shared`, `GET /records-access`, `GET /family/access`, `POST /family/access/:id/revoke`. New tables `access_challenge` and `record_access` (migration `record_access`). Updates CLAUDE.md rules 9 and 10.
 - v2.6 (also): message log `status` gains `FAILED` (the gateway refused it after every try; `reason` says why). Real SMS through EgoSMS: see `docs/sms.md`.
 - v2.6: **edit and cancel a referral.** New state `CANCELLED` (database enum migration `referral_cancelled`), `PUT /referrals/:id` and `POST /referrals/:id/cancel`. Server errors are `{ error: { code, message, issues? } }`; the web client now reads that shape (it showed "[object Object]").

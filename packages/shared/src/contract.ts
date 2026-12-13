@@ -195,6 +195,42 @@ export const referralPayloadWire = z.object({
 
 export const referralDetailWire = referralWire.extend({ payload: referralPayloadWire });
 
+/**
+ * A nurse or doctor texts the mother or one of her next of kin (SMS). Approved wordings, or a short custom note.
+ * Every text carries the facility name and nothing clinical: words like results, conditions or risk are refused.
+ * Sent only to someone who agreed to SMS (the mother, or that next of kin); otherwise the log says "Not sent" and why.
+ */
+export const messageTemplateWire = z.enum(['VISIT_REMINDER', 'COME_TO_CLINIC', 'CALL_CLINIC', 'CUSTOM']);
+export const sendMessageRequest = z
+  .object({
+    idemKey: z.string().min(8),
+    to: z.enum(['MOTHER', 'KIN']),
+    kinId: id.optional(),
+    template: messageTemplateWire,
+    /** CUSTOM only, at most 140 characters. */
+    text: z.string().trim().min(1).max(140).optional(),
+    /** VISIT_REMINDER: the visit date. Defaults to her next scheduled visit. */
+    visitOn: z.string().date().optional(),
+  })
+  .strict()
+  .superRefine((r, ctx) => {
+    if (r.to === 'KIN' && !r.kinId) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Choose which next of kin', path: ['kinId'] });
+    if (r.to === 'MOTHER' && r.kinId) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'kinId is only for a next of kin', path: ['kinId'] });
+    if (r.template === 'CUSTOM' && !r.text) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Write the message', path: ['text'] });
+    if (r.template !== 'CUSTOM' && r.text) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Only a custom message has text', path: ['text'] });
+  });
+
+/** Who a nurse or doctor can text about this mother, and whether they agreed to SMS. Phones are masked. */
+export const messageRecipientWire = z.object({
+  role: z.enum(['MOTHER', 'KIN']),
+  kinId: id.optional(),
+  /** "Mother", or the relationship, e.g. "Husband". */
+  label: z.string(),
+  name: z.string(),
+  phoneHint: z.string().nullable(),
+  smsConsent: z.boolean(),
+});
+
 export const messageWire = z.object({
   id: z.string(),
   motherId: id,
@@ -731,6 +767,8 @@ export const ROUTES = {
   'POST /referrals/:id/close': { request: closeRequest, response: referralWire },
   'POST /mothers/:id/visits': { request: recordContactRequest, response: motherWire },
   'GET /mothers/:id/messages': { response: z.array(messageWire) },
+  'POST /mothers/:id/messages': { request: sendMessageRequest, response: messageWire },
+  'GET /mothers/:id/recipients': { response: z.array(messageRecipientWire) },
   'POST /mothers': { request: registerMotherRequest, response: motherWire },
   'GET /home/summary': { response: homeSummaryWire },
   'GET /flags/:id': { response: flagDetailWire },
@@ -793,6 +831,8 @@ export type ResetPassphraseResponse = z.infer<typeof resetPassphraseResponse>;
 export type ChangePassphraseRequest = z.infer<typeof changePassphraseRequest>;
 export type CancelReferralRequest = z.infer<typeof cancelReferralRequest>;
 export type AccessWire = z.infer<typeof accessWire>;
+export type SendMessageRequest = z.infer<typeof sendMessageRequest>;
+export type MessageRecipientWire = z.infer<typeof messageRecipientWire>;
 export type AccessRequestRequest = z.infer<typeof accessRequestRequest>;
 export type AccessRequestResponse = z.infer<typeof accessRequestResponse>;
 export type AccessGrantRequest = z.infer<typeof accessGrantRequest>;

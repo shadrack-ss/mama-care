@@ -464,6 +464,37 @@ export const mockWireApi: WireApi = {
     save(db);
     return motherView(db, m);
   },
+  async messageRecipients(motherId) {
+    await wait();
+    const m = load().mothers.find((x) => x.id === motherId);
+    if (!m) throw new Error("Mother not found");
+    const hint = (p: string | null) => (p ? hintOf(p) : null);
+    return [
+      { role: "MOTHER" as const, label: "Mother", name: m.name, phoneHint: hint(m.phone), smsConsent: !!m.phone },
+      { role: "KIN" as const, kinId: uid("u", 7000 + (seedNumber(m.id) % 1000)), label: "Husband", name: m.kin ?? "Next of kin", phoneHint: hint(kinPhone(m) ? `+${kinPhone(m)}` : null), smsConsent: !!m.kin },
+    ];
+  },
+  async sendMessage(motherId, req) {
+    await wait();
+    const db = load();
+    const m = db.mothers.find((x) => x.id === motherId);
+    if (!m) throw new Error("Mother not found");
+    const facility = facilities.find((f) => f.id === currentFacility)?.name ?? "the clinic";
+    const kin = req.to === "KIN";
+    const when = req.visitOn ? new Date(`${req.visitOn}T09:00:00+03:00`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) : "your next visit date";
+    const text =
+      req.template === "COME_TO_CLINIC" ? (kin ? `Mama Care: please ask your family member to come to ${facility} as soon as she can.` : `Mama Care: please come to ${facility} as soon as you can. Ask for the antenatal desk.`)
+      : req.template === "CALL_CLINIC" ? (kin ? `Mama Care: please ask your family member to call ${facility} when she can.` : `Mama Care: please call ${facility} when you can.`)
+      : req.template === "VISIT_REMINDER" ? (kin ? `Mama Care: your family member has a clinic visit at ${facility} on ${when}. Please help her get there.` : `Mama Care: you have a clinic visit at ${facility} on ${when}. Please come. If you cannot, please call the clinic.`)
+      : `Mama Care (${facility}): ${req.text}`;
+    if (/\b(anaemi|anemi|haemoglobin|hemoglobin|\bhb\b|pressure|eclampsia|sickle|hiv|syphilis|positive|risk|flag|diagnos|bleed|haemorrhage|stillbirth)/i.test(text)) {
+      throw new Error("A text message cannot carry medical details. Remove words about results, conditions or risk and try again");
+    }
+    const msg: MessageWire = { id: uid("r", 8000 + (db.messages?.length ?? 0) + 1), motherId, at: iso(clock()), channel: "SMS", to: kin ? "Next of kin" : "Mother", text, status: "SENT" };
+    db.messages = [msg, ...(db.messages ?? [])];
+    log(db, "Sent a text", m.name); save(db);
+    return msg;
+  },
   async listMessages(motherId) { await wait(); return (load().messages ?? []).filter((m) => m.motherId === motherId); },
   async lookupMother(identifier) {
     await wait();

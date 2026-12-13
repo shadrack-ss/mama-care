@@ -503,3 +503,40 @@ describe("records from another facility (REG-9)", () => {
     expect(await api.lookupMother("MC-0000-0000")).toHaveLength(0);
   });
 });
+
+
+describe("texting the mother and next of kin (NOT-8)", () => {
+  const login = (identifier: string) => api.login({ identifier, passphrase: "mamacare-demo" });
+  const mother = uid("m", 13);
+
+  it("lists who can be texted and sends an approved wording", async () => {
+    await login("KAM-001");
+    const who = await api.messageRecipients(mother);
+    assertContract("GET /mothers/:id/recipients", "response", who);
+    expect(who[0]!.role).toBe("MOTHER");
+    const kin = who.find((r) => r.role === "KIN")!;
+
+    const ask = { idemKey: "idem-text-0001", to: "MOTHER" as const, template: "VISIT_REMINDER" as const };
+    assertContract("POST /mothers/:id/messages", "request", ask);
+    const sent = await api.sendMessage(mother, ask);
+    assertContract("POST /mothers/:id/messages", "response", sent);
+    expect(sent.to).toBe("Mother");
+    expect(sent.text).toMatch(/clinic visit at Kamwokya HC III/);
+
+    const toKin = { idemKey: "idem-text-0002", to: "KIN" as const, kinId: kin.kinId, template: "COME_TO_CLINIC" as const };
+    assertContract("POST /mothers/:id/messages", "request", toKin);
+    expect((await api.sendMessage(mother, toKin)).text).toMatch(/ask your family member to come to Kamwokya HC III/);
+    expect((await api.listMessages(mother)).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("refuses medical words and malformed requests", async () => {
+    await login("KAM-001");
+    await expect(api.sendMessage(mother, { idemKey: "idem-text-0003", to: "MOTHER", template: "CUSTOM", text: "Your HIV result is ready" })).rejects.toThrow(/medical details/);
+    await expect(api.sendMessage(mother, { idemKey: "idem-text-0004", to: "MOTHER", template: "CUSTOM", text: "Your blood pressure is high" })).rejects.toThrow(/medical details/);
+    const ok = await api.sendMessage(mother, { idemKey: "idem-text-0005", to: "MOTHER", template: "CUSTOM", text: "Please bring your clinic card" });
+    expect(ok.text).toBe("Mama Care (Kamwokya HC III): Please bring your clinic card");
+    for (const bad of [{ to: "KIN", template: "CALL_CLINIC" }, { to: "MOTHER", template: "CUSTOM" }, { to: "MOTHER", template: "CALL_CLINIC", text: "x" }, { to: "MOTHER", template: "CUSTOM", text: "x".repeat(141) }]) {
+      expect(() => assertContract("POST /mothers/:id/messages", "request", { idemKey: "idem-text-0006", ...bad }), JSON.stringify(bad)).toThrow();
+    }
+  });
+});

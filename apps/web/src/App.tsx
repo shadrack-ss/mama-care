@@ -28,6 +28,7 @@ import { loadPendingReferrals, useSync } from "./state/sync";
 import { db } from "./lib/storage/db";
 import type { TimelineEntryWire } from "@mama-care/shared";
 import { Landing } from "./redesign/Landing";
+import { MessageComposer } from "./redesign/MessageComposer";
 import { OtherFacility, SharedRecordView } from "./redesign/OtherFacility";
 import { SetPassphrase } from "./redesign/SetPassphrase";
 import { FamilySignInPage, StaffSignIn } from "./redesign/SignInPage";
@@ -193,6 +194,7 @@ function SmsPreview({ mother, messages: log, offline, language, setLanguage, onB
   return <section><Back onClick={onBack} /><div className="page-heading"><p className="eyebrow">{mother.name}</p><h1>SMS preview</h1><p className="muted">Messages that support the referral journey.</p></div>
     <label>Message language<select value={language} onChange={(e) => setLanguage(e.target.value)}><option>English</option><option>Luganda</option><option>Runyankole</option></select></label>
     <div className="phone-preview"><div className="phone-top">Mama Care messages</div>{messages.map((text: string, i: number) => <div className="bubble" key={text}><small>{["Referral sent", "Clinic warned", "Next of kin informed"][i]}</small><p>{text}</p><button onClick={() => setSent((current) => [...current, i])}>{sent.includes(i) ? "Sent" : "Send SMS"}</button></div>)}</div>
+    <div className="rd"><MessageComposer motherId={mother.id} firstName={mother.name.split(" ")[0]!} /></div>
     <SectionTitle title="Message log" />
     <div className="card schedule-list">{log.length === 0
       ? <p className="empty">{offline ? "Offline: the log loads when you reconnect." : "No messages sent for this mother yet. Create a referral to see alerts and family updates."}</p>

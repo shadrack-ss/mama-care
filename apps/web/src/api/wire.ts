@@ -1,5 +1,5 @@
 import type {
-  AccessEmergencyRequest, AccessGrantRequest, AccessListItemWire, AccessRequestRequest, AccessRequestResponse, AccessWire, FamilyAccessResponse, MotherSummaryWire, SharedRecordWire,
+  MessageRecipientWire, SendMessageRequest, AccessEmergencyRequest, AccessGrantRequest, AccessListItemWire, AccessRequestRequest, AccessRequestResponse, AccessWire, FamilyAccessResponse, MotherSummaryWire, SharedRecordWire,
   InviteUserResponse, ResetPassphraseResponse, FamilyDemoAccountWire, FamilyHelpResponse, FamilyReportRequest, FamilyReportResponse, FamilySharingWire, FamilyVerifyResponse, FamilyViewWire,
   AdminDashboardWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest,
   DuplicateCandidateWire, FlagDetailWire, HomeSummaryWire, LoginResponse, MessageWire, MotherWire, RecordContactRequest,
@@ -31,6 +31,8 @@ export interface WireApi {
   close(id: string, req: CloseRequest): Promise<ReferralWire>;
   saveVisit(motherId: string, req: RecordContactRequest): Promise<MotherWire>;
   listMessages(motherId: string): Promise<MessageWire[]>;
+  messageRecipients(motherId: string): Promise<MessageRecipientWire[]>;
+  sendMessage(motherId: string, req: SendMessageRequest): Promise<MessageWire>;
   resetDemo(): Promise<{ ok: true }>;
   registerMother(req: RegisterMotherRequest): Promise<MotherWire>;
   duplicateCheck(req: { name: string; village: string; dateOfBirth?: string; estimatedAge?: number; phone?: string }): Promise<DuplicateCandidateWire[]>;
@@ -127,6 +129,8 @@ export function adaptApi(w: WireApi): Api {
     close: async (id, req) => referralFromWire(await w.close(id, req)),
     saveVisit: async (motherId, req) => motherFromWire(await w.saveVisit(motherId, req)),
     listMessages: (motherId) => w.listMessages(motherId),
+    messageRecipients: (motherId) => w.messageRecipients(motherId),
+    sendMessage: (motherId, req) => w.sendMessage(motherId, req),
     resetDemo: async () => { await w.resetDemo(); },
     registerMother: async (req) => motherFromWire(await w.registerMother(req)),
     duplicateCheck: (req) => w.duplicateCheck(req),
