@@ -47,7 +47,7 @@ export function AuthLayout({ children, onHome }: { children: ReactNode; onHome?:
           <span className="rd-auth__glow" aria-hidden="true" />
           <img src="/logo-mark.svg" alt="" width={96} height={104} />
           <h2>MamaCare</h2>
-          <p>Transforming Every Step of Motherhood.</p>
+          <p>Transforming Maternal Health Care</p>
         </div>
         <p className="rd-auth__foot">Demo with synthetic data only.</p>
       </aside>
@@ -60,7 +60,7 @@ export function AuthLayout({ children, onHome }: { children: ReactNode; onHome?:
           <div className="rd-auth__mobile-brand">
             <img src="/logo-mark.svg" alt="" width={56} height={60} />
             <strong>MamaCare</strong>
-            <small>Transforming Every Step of Motherhood.</small>
+            <small>Transforming Maternal Health Care</small>
           </div>
           {children}
         </div>

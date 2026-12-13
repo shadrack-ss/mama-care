@@ -17,7 +17,7 @@ export function Landing({ onStaff, onFamily }: { onStaff: () => void; onFamily: 
         <div className="rd-l-wrap">
           <div className="rd-brand" style={{ padding: 0 }}>
             <span className="rd-brand__mark"><img src="/logo-mark.svg" alt="" /></span>
-            <div><strong>MamaCare</strong><small>Transforming Every Step of Motherhood.</small></div>
+            <div><strong>MamaCare</strong><small>Transforming Maternal Health Care</small></div>
           </div>
           <div className="rd-l-nav__cta">
             <button type="button" className="rd-btn rd-btn--ghost" onClick={onFamily}>Mother or family</button>
