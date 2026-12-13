@@ -471,7 +471,7 @@ export class MothersService {
   async messages(user: AuthUser, motherId: string): Promise<MessageWire[]> {
     await this.authorised(user, motherId);
     const rows = await this.prisma.notification.findMany({ where: { motherId }, orderBy: { sentAt: 'desc' } });
-    const statuses = new Set(['QUEUED', 'SENT', 'DELIVERED', 'FAILED_RETRIED', 'HELD_QUIET_HOURS', 'SUPPRESSED']);
+    const statuses = new Set(['QUEUED', 'SENT', 'DELIVERED', 'FAILED_RETRIED', 'FAILED', 'HELD_QUIET_HOURS', 'SUPPRESSED']);
     return rows.map((n) => ({
       id: n.id,
       motherId,
@@ -480,7 +480,7 @@ export class MothersService {
       to: n.recipientLabel as MessageWire['to'],
       text: n.body,
       status: (statuses.has(n.deliveryStatus) ? n.deliveryStatus : 'QUEUED') as MessageWire['status'],
-      ...(n.suppressedReason ? { reason: n.suppressedReason } : {}),
+      ...(n.suppressedReason ? { reason: n.suppressedReason } : n.deliveryStatus === 'FAILED' && n.lastError ? { reason: n.lastError } : {}),
     }));
   }
 }

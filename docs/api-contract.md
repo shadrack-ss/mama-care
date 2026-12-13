@@ -167,6 +167,7 @@ Always private, whatever she shares: diagnoses, test results, mood answers, addr
 
 ## Change log
 
+- v2.6 (also): message log `status` gains `FAILED` (the gateway refused it after every try; `reason` says why). Real SMS through EgoSMS: see `docs/sms.md`.
 - v2.6: **edit and cancel a referral.** New state `CANCELLED` (database enum migration `referral_cancelled`), `PUT /referrals/:id` and `POST /referrals/:id/cancel`. Server errors are `{ error: { code, message, issues? } }`; the web client now reads that shape (it showed "[object Object]").
 - v2.5: **invite to first sign-in.** `POST /admin/users` returns a one-time `temporaryPassphrase`; `POST /admin/users/:id/reset` issues a new one; `POST /auth/passphrase` sets the user's own. `POST /auth/login` may return `mustChangePassphrase: true` (the user is `INVITED`); the server then refuses every route except `GET /me`, `POST /auth/passphrase` and `POST /auth/logout`. Login no longer flips a user to `ACTIVE`: only choosing a passphrase does. Replaces "no usable passphrase until the invite is accepted".
 - v2.4 (web): demo-only `GET /family/demo-accounts` so reviewers can tap any demo mother or next of kin. Must stay off (`FAMILY_DEMO_CODES` unset) anywhere real data could exist: it lists names and phone numbers without sign-in.

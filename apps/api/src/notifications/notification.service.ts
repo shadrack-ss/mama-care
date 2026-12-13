@@ -1,6 +1,12 @@
 import { Injectable, Logger, Module } from '@nestjs/common';
 import { uuidv7 } from 'uuidv7';
 import type { Tx } from '../mothers/types';
+import { PrismaService } from '../prisma/prisma.service';
+import { sendSms } from './egosms';
+import { normalizeUgandaMsisdn, smsMayReach, smsMode } from './sms-policy';
+
+/** Messages whose real text is never stored (the log keeps a redacted copy), so they are sent straight after commit, not from the queue. */
+export const SECRET_TEMPLATES = ['FAMILY_CODE'] as const;
 
 export interface OutboundMessage {
   facilityId: string;
@@ -35,12 +41,23 @@ const BANNED = /\b(anaemi|anemi|haemoglobin|hemoglobin|\bhb\b|pressure|pre-?ecla
 export class NotificationService {
   private readonly log = new Logger('Notify');
 
+  constructor(private readonly prisma: PrismaService) {}
+
   async send(tx: Tx, m: OutboundMessage): Promise<void> {
     if (BANNED.test(m.body)) throw new Error(`Template ${m.templateCode} contains clinical content and was blocked`);
     const existing = await tx.notification.findUnique({ where: { idemKey: m.idemKey } });
     if (existing) return;
     const now = new Date();
-    const suppressed = !!m.suppressedReason;
+    let suppressedReason = m.suppressedReason;
+    // A real SMS is queued (QUEUED) and sent after this transaction commits. Everything else is recorded and
+    // logged as before: no credentials (development, tests), a synthetic demo number that is not on the allow-list.
+    let real = false;
+    if (!suppressedReason && m.channel === 'SMS' && smsMode() !== 'mock') {
+      const msisdn = normalizeUgandaMsisdn(m.recipient);
+      if (!msisdn) suppressedReason = 'Not a valid Ugandan mobile number';
+      else real = smsMayReach(msisdn);
+    }
+    const suppressed = !!suppressedReason;
     await tx.notification.create({
       data: {
         id: uuidv7(),
@@ -54,12 +71,29 @@ export class NotificationService {
         templateVersion: 1,
         body: m.loggedBody ?? m.body,
         idemKey: m.idemKey,
-        deliveryStatus: suppressed ? 'SUPPRESSED' : 'SENT',
-        suppressedReason: m.suppressedReason ?? null,
-        sentAt: now,
+        deliveryStatus: suppressed ? 'SUPPRESSED' : real ? 'QUEUED' : 'SENT',
+        suppressedReason: suppressedReason ?? null,
+        sentAt: real ? null : now,
       },
     });
-    if (!suppressed) this.deliver(m);
+    if (!suppressed && !real) this.deliver(m);
+  }
+
+  /**
+   * Sends a message that must not be stored (a sign-in code) right after its transaction committed, then records
+   * the result on its log row. A no-op unless `send` queued it for real delivery. The text never touches the log.
+   */
+  async deliverNow(idemKey: string, recipient: string, body: string): Promise<void> {
+    const row = await this.prisma.notification.findUnique({ where: { idemKey }, select: { id: true, deliveryStatus: true } });
+    const msisdn = normalizeUgandaMsisdn(recipient);
+    if (!row || row.deliveryStatus !== 'QUEUED' || !msisdn) return;
+    try {
+      const r = await sendSms(msisdn, body);
+      await this.prisma.notification.update({ where: { id: row.id }, data: { deliveryStatus: 'SENT', sentAt: new Date(), attempts: 1, cost: r.cost, lastError: null } });
+    } catch (e) {
+      this.log.warn(`SMS to a family member failed: ${(e as Error).message}`);
+      await this.prisma.notification.update({ where: { id: row.id }, data: { deliveryStatus: 'FAILED', attempts: 1, lastError: (e as Error).message.slice(0, 300) } });
+    }
   }
 
   /** Mock provider: logs instead of calling a gateway. Never logs the body's recipient details beyond the channel. */

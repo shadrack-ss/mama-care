@@ -202,7 +202,8 @@ export const messageWire = z.object({
   channel: z.enum(['SMS', 'PUSH']),
   to: z.enum(['Receiving desk', 'Next of kin', 'Mother']),
   text: z.string(),
-  status: z.enum(['QUEUED', 'SENT', 'DELIVERED', 'FAILED_RETRIED', 'HELD_QUIET_HOURS', 'SUPPRESSED']),
+  /** `QUEUED` = waiting for the worker to send a real SMS (or being retried). `FAILED` = the gateway refused it after every try (`reason` says why). */
+  status: z.enum(['QUEUED', 'SENT', 'DELIVERED', 'FAILED_RETRIED', 'FAILED', 'HELD_QUIET_HOURS', 'SUPPRESSED']),
   reason: z.string().optional(),
 });
 

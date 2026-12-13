@@ -82,6 +82,7 @@ export class FamilyService {
     if (existing && now.getTime() - existing.createdAt.getTime() < RESEND_AFTER_MS) return { ok: true };
 
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    const idemKey = `family-code:${uuidv7()}`;
     await this.prisma.$transaction(async (tx) => {
       const data = { codeHash: hashCode(key, code), attempts: 0, expiresAt: new Date(now.getTime() + CODE_TTL_MS), createdAt: now };
       await tx.familyCode.upsert({ where: { phoneKey: key }, create: { phoneKey: key, ...data }, update: data });
@@ -94,7 +95,7 @@ export class FamilyService {
         templateCode: 'FAMILY_CODE',
         body: TEMPLATES.familyCode(code),
         loggedBody: TEMPLATES.familyCode('******'),
-        idemKey: `family-code:${uuidv7()}`,
+        idemKey,
       });
       await this.audit.append(tx, {
         facilityId: person.facilityId,
@@ -104,6 +105,8 @@ export class FamilyService {
         detail: { role: person.role },
       });
     });
+    // The text goes out only now, after the code is committed, and is never stored (the log keeps a redacted copy).
+    await this.notify.deliverNow(idemKey, person.phone, TEMPLATES.familyCode(code));
     return process.env.FAMILY_DEMO_CODES === 'true' ? { ok: true, demoCode: code } : { ok: true };
   }
 

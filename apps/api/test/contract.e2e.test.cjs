@@ -734,3 +734,119 @@ test('contract: the sender can edit the reason and cancel a referral (REF-22)', 
   assert.equal(cc.status, 200);
   assert.equal(cc.body.state, 'CANCELLED');
 });
+
+test('real SMS: queued after commit, only to allow-listed numbers, retried with backoff, sign-in codes never stored (NOT-3)', async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const http = require('node:http');
+  const { SmsDispatcher } = require('../dist/notifications/sms-dispatcher');
+
+  // A fake EgoSMS: nothing real is ever sent.
+  const seen = [];
+  let answer = { Status: 'OK', Cost: 25 };
+  const server = http.createServer((req, res) => {
+    let b = '';
+    req.on('data', (c) => (b += c));
+    req.on('end', () => { seen.push(JSON.parse(b)); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(answer)); });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const KEYS = ['EGOSMS_USERNAME', 'EGOSMS_PASSWORD', 'EGOSMS_API_URL', 'EGOSMS_SENDER_ID', 'SMS_ALLOWLIST'];
+  const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
+  // Numbers from the END of the demo list: earlier tests already used codes for the first accounts (a code can be re-sent only after a minute).
+  const demo = (await call('GET', '/family/demo-accounts')).body;
+  const lastKin = [...demo].reverse().find((a) => a.role === 'KIN' && !a.phone.endsWith('780000013'));
+  const [lastMother, otherMother] = [...demo].reverse().filter((a) => a.role === 'MOTHER');
+  Object.assign(process.env, { EGOSMS_USERNAME: 'test-user', EGOSMS_PASSWORD: 'test-pass', EGOSMS_SENDER_ID: 'MamaCare', EGOSMS_API_URL: `http://127.0.0.1:${server.address().port}/`, SMS_ALLOWLIST: `0780 000 013, ${lastKin.phone}` });
+  try {
+    const dispatcher = new SmsDispatcher(prisma);
+    const nurse = await login('KAM-001');
+    const doctor = await login('NAK-001');
+    const mothers = await call('GET', '/mothers', nurse.accessToken);
+    const harriet = mothers.body.find((m) => m.name === 'Nakato Harriet');
+    const ref = (await call('POST', '/referrals', nurse.accessToken, { id: uuidv7(), idemKey: uuidv7(), motherId: harriet.id, fromFacilityId: nurse.session.memberships[0].facilityId, toFacilityId: doctor.session.memberships[0].facilityId, reason: 'SMS test', urgency: 'URGENT', createdAt: now() })).body;
+
+    // 1. The kin SMS is queued for the allow-listed number only; the other kin is logged as before. Nothing leaves yet.
+    const kin = await prisma.notification.findMany({ where: { referralId: ref.id, templateCode: 'KIN_REFERRED' } });
+    const moses = kin.find((r) => r.recipient.endsWith('780000013'));
+    const other = kin.find((r) => r !== moses);
+    assert.equal(moses.deliveryStatus, 'QUEUED', 'a real SMS waits for the worker');
+    assert.equal(other.deliveryStatus, 'SENT', 'a number not on the allow-list is only logged (mock)');
+    assert.equal(seen.length, 0, 'nothing leaves inside the transaction');
+
+    // 2. The worker sends it: right number, sender id, reference code, no patient detail.
+    assert.equal(await dispatcher.tick(), 1);
+    assert.equal(seen.length, 1);
+    assert.deepEqual(seen[0].userdata, { username: 'test-user', password: 'test-pass' });
+    const m0 = seen[0].msgdata[0];
+    assert.equal(m0.number, '256780000013');
+    assert.equal(m0.senderid, 'MamaCare');
+    assert.ok(m0.message.includes(ref.referenceCode));
+    assert.ok(!/Harriet|Kamwokya|pressure|haemoglobin/i.test(m0.message), 'no patient detail');
+    const sent = await prisma.notification.findUnique({ where: { id: moses.id } });
+    assert.equal(sent.deliveryStatus, 'SENT');
+    assert.equal(sent.attempts, 1);
+    assert.equal(sent.cost, 25);
+    assert.ok(sent.sentAt);
+    assert.equal(await dispatcher.tick(), 0, 'sent messages are not sent again');
+
+    // 3. A refusal is retried with backoff and never records the text.
+    answer = { Status: 'Failed', Message: 'Wrong Username or Password.' };
+    await call('POST', `/referrals/${ref.id}/cancel`, nurse.accessToken, {});
+    const t0 = new Date();
+    assert.equal(await dispatcher.tick(t0), 1);
+    let row = await prisma.notification.findFirst({ where: { referralId: ref.id, templateCode: 'KIN_CANCELLED', recipient: { endsWith: '780000013' } } });
+    assert.equal(row.deliveryStatus, 'QUEUED');
+    assert.equal(row.attempts, 1);
+    assert.match(row.lastError, /Wrong Username or Password/);
+    assert.ok(!row.lastError.includes(row.body), 'the text is not in the error');
+    assert.ok(row.nextAttemptAt.getTime() > t0.getTime(), 'waits before the next try');
+    assert.equal(await dispatcher.tick(new Date(t0.getTime() + 1000)), 0, 'not due yet');
+    assert.equal(await dispatcher.tick(new Date(t0.getTime() + 4000)), 1, 'due after the backoff');
+    answer = { Status: 'OK', Cost: 25 };
+    assert.equal(await dispatcher.tick(new Date(t0.getTime() + 25_000)), 1);
+    row = await prisma.notification.findUnique({ where: { id: row.id } });
+    assert.equal(row.deliveryStatus, 'SENT');
+    assert.equal(row.attempts, 3);
+    assert.equal(row.lastError, null);
+
+    // 4. A message the gateway keeps refusing ends as FAILED, with the reason, and stops trying.
+    answer = { Status: 'Failed', Message: 'Insufficient credit' };
+    const stuck = await prisma.notification.create({ data: { id: uuidv7(), facilityId: nurse.session.memberships[0].facilityId, channel: 'SMS', recipient: '+256 780 000 013', recipientLabel: 'Next of kin', body: 'Mama Care test message', templateCode: 'TEST', templateVersion: 1, idemKey: `sms-test:${uuidv7()}`, deliveryStatus: 'QUEUED' } });
+    for (let i = 0; i < 6; i++) await dispatcher.tick(new Date(Date.now() + (i + 1) * 120_000));
+    const failed = await prisma.notification.findUnique({ where: { id: stuck.id } });
+    assert.equal(failed.deliveryStatus, 'FAILED');
+    assert.equal(failed.attempts, 5);
+    assert.match(failed.lastError, /Insufficient credit/);
+    answer = { Status: 'OK', Cost: 25 };
+
+    // 5. A family sign-in code goes out right after commit and is never stored.
+    const before = seen.length;
+    const phone = lastKin.phone; // on the allow-list
+    const rc = await call('POST', '/family/request-code', undefined, { phone });
+    assert.equal(rc.status, 200);
+    assert.equal(seen.length, before + 1, 'sent straight away, not from the queue');
+    const sms = seen[seen.length - 1].msgdata[0];
+    assert.equal(sms.number, require('../dist/notifications/sms-policy').normalizeUgandaMsisdn(phone));
+    const code = sms.message.match(/\b(\d{6})\b/)[1];
+    assert.equal(code, rc.body.demoCode, 'the same code that was committed');
+    const codeRow = await prisma.notification.findFirst({ where: { templateCode: 'FAMILY_CODE', recipient: phone }, orderBy: { sentAt: 'desc' } });
+    assert.equal(codeRow.deliveryStatus, 'SENT');
+    assert.ok(!codeRow.body.includes(code) && codeRow.body.includes('******'), 'the stored text is redacted');
+    assert.equal(await dispatcher.tick(), 0, 'the queue never carries the secret');
+
+    // 6. A synthetic number that is not allow-listed is never texted.
+    const n = seen.length;
+    const rc2 = await call('POST', '/family/request-code', undefined, { phone: lastMother.phone });
+    assert.equal(rc2.status, 200);
+    assert.equal(seen.length, n, 'no real SMS to a number that is not on the allow-list');
+
+    // 7. In a demo environment with no allow-list, nothing real leaves at all.
+    process.env.SMS_ALLOWLIST = '';
+    const m = seen.length;
+    const rc3 = await call('POST', '/family/request-code', undefined, { phone: otherMother.phone });
+    assert.equal(rc3.status, 200);
+    assert.equal(seen.length, m, 'demo-blocked: nothing real is sent');
+  } finally {
+    for (const k of KEYS) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
+    server.close();
+  }
+});

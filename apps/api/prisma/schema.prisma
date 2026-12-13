@@ -504,10 +504,17 @@ model Notification {
   sentAt           DateTime? @map("sent_at")
   deliveredAt      DateTime? @map("delivered_at")
   acknowledgedAt   DateTime? @map("acknowledged_at")
+  /// Real SMS: tries so far, the gateway's last refusal (never the message text), when to try next (also a 60 s
+  /// claim while a worker is sending it), and the credits the gateway charged.
+  attempts         Int       @default(0)
+  lastError        String?   @map("last_error")
+  nextAttemptAt    DateTime? @map("next_attempt_at")
+  cost             Float?
 
   referral Referral? @relation(fields: [referralId], references: [id])
 
   @@index([facilityId, deliveryStatus])
+  @@index([channel, deliveryStatus, nextAttemptAt])
   @@index([motherId])
   @@map("notification")
 }

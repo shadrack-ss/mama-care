@@ -30,6 +30,12 @@ type Page =
 type StatusFilter = "all" | "due" | "overdue" | "flagged" | "high";
 type Tab = "overview" | "visits" | "referrals" | "messages";
 
+/** Message log: how each delivery status is shown. A real SMS waits as Sending until the worker has handed it to the gateway. */
+const MSG_CHIP: Record<string, [label: string, cls: string]> = {
+  QUEUED: ["Sending", "rd-chip--amber"], SENT: ["Sent", "rd-chip--green"], DELIVERED: ["Delivered", "rd-chip--green"],
+  FAILED: ["Failed", "rd-chip--red"], FAILED_RETRIED: ["Retrying", "rd-chip--amber"], HELD_QUIET_HOURS: ["Held (quiet hours)", "rd-chip--grey"], SUPPRESSED: ["Not sent", "rd-chip--grey"],
+};
+
 const DAY = 86_400_000;
 const PAGE_SIZE = 12;
 
@@ -578,8 +584,8 @@ function MotherProfile({ mother: m, tab, referrals, onTab, onBack, onVisit, onRe
                       <td>{new Date(msg.at).toLocaleDateString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</td>
                       <td>{msg.to}</td>
                       <td>{msg.channel}</td>
-                      <td>{msg.text}{msg.reason && <div className="rd-faint" style={{ fontSize: 12 }}>Not sent: {msg.reason}</div>}</td>
-                      <td><span className={`rd-chip ${msg.status === "SUPPRESSED" ? "rd-chip--grey" : "rd-chip--green"}`}>{msg.status === "SUPPRESSED" ? "Not sent" : "Sent"}</span></td>
+                      <td>{msg.text}{msg.reason && <div className="rd-faint" style={{ fontSize: 12 }}>{msg.status === "FAILED" ? "Failed" : "Not sent"}: {msg.reason}</div>}</td>
+                      <td><span className={`rd-chip ${MSG_CHIP[msg.status]?.[1] ?? "rd-chip--green"}`}>{MSG_CHIP[msg.status]?.[0] ?? "Sent"}</span></td>
                     </tr>
                   ))}
                 </tbody>

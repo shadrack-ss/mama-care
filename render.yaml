@@ -20,6 +20,10 @@ services:
       - { key: DEMO_RESET_ENABLED, value: "true" }
       - { key: FAMILY_DEMO_CODES, value: "true" }
       - { key: ESCALATION_POLL_MS, value: "1000" }
+      - { key: EGOSMS_USERNAME, sync: false }
+      - { key: EGOSMS_PASSWORD, sync: false }
+      - { key: EGOSMS_SENDER_ID, value: "MamaCare" }
+      - { key: SMS_ALLOWLIST, sync: false } # demo: the only numbers that receive a real SMS
       - { key: RUN_WORKER, value: "true" } # the API runs the escalation worker itself; a separate worker service is then optional
   - type: worker
     name: mama-care-worker

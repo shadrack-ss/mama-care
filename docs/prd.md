@@ -337,9 +337,9 @@ This is the core. The engine is domain-agnostic; maternal content travels in the
 
 | ID | Requirement | Pri | Status |
 |---|---|---|---|
-| NOT-1 | **Channels:** Web Push, SMS, in-app alert bar. A provider interface with a mock adapter (writes `notification` rows and the message log) and an Africa's Talking sandbox adapter. | P0 | Partial (mock only) |
+| NOT-1 | **Channels:** Web Push, SMS, in-app alert bar. A provider interface with a mock adapter (writes `notification` rows and the message log) and a real SMS adapter. | P0 | Partial (SMS real through EgoSMS, see `docs/sms.md`; push still mock) |
 | NOT-2 | **Web Push (VAPID):** subscription stored per user and device; the lock-screen text is `"{Urgency} referral {CODE} from {Facility}"` and nothing else. | P1 | To build (in-app alert and local notification exist as the fallback) |
-| NOT-3 | **SMS adapter:** Africa's Talking sandbox (config-selected). Delivery receipts update the notification state. | P1 | To build |
+| NOT-3 | **SMS adapter:** EgoSMS (Pahappa Comms), the gateway the shop POS already uses. Queued after commit, sent by the worker, retried with backoff, demo allow-list. Delivery receipts update the notification state. | P1 | Built (send, retry, allow-list); delivery receipts to build |
 | NOT-4 | **In-app alert:** when a referral arrives or its level rises, an alert bar and a browser notification appear with no-detail text. | P0 | Built |
 | NOT-5 | **No patient detail in any push or SMS**; an automated test asserts the templates contain no name, village, phone or result. | P0 | Partial (templates compliant; the automated assertion to add) |
 | NOT-6 | **Delivery states:** `QUEUED`, `SENT`, `DELIVERED`, `FAILED`, `SUPPRESSED` (no consent or no phone, with the reason). The message log shows these per mother. | P0 | Built (mock) |
