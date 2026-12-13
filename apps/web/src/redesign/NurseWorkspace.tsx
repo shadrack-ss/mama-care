@@ -53,10 +53,11 @@ function weeksOf(m: MotherDto, now = Date.now()): number | null {
   return w >= 1 && w <= 44 ? w : null;
 }
 
+/** Risk is always icon plus word, never colour alone. */
 function riskChip(risk: MotherDto["risk"]) {
-  if (risk === "high") return <span className="rd-chip rd-chip--red"><i className="rd-dot" />High</span>;
-  if (risk === "medium") return <span className="rd-chip rd-chip--amber"><i className="rd-dot" />Watch</span>;
-  return <span className="rd-chip rd-chip--green"><i className="rd-dot" />Low</span>;
+  if (risk === "high") return <span className="rd-chip rd-chip--red rd-chip--risk"><Icon name="alert" size={12} />High</span>;
+  if (risk === "medium") return <span className="rd-chip rd-chip--amber rd-chip--risk"><Icon name="clock" size={12} />Moderate</span>;
+  return <span className="rd-chip rd-chip--green rd-chip--risk"><Icon name="check" size={12} />Low</span>;
 }
 
 function dueChip(m: MotherDto) {
@@ -129,7 +130,7 @@ export function NurseWorkspace({ session, membership, mothers, referrals, pendin
     <div className="rd rd-shell">
       <aside className="rd-side">
         <div className="rd-brand">
-          <span className="rd-brand__mark">MC</span>
+          <span className="rd-brand__mark"><img src="/logo-mark.svg" alt="" /></span>
           <div><strong>Mama Care</strong><small>{membership.facilityName}</small></div>
         </div>
         <nav className="rd-nav" aria-label="Main">
@@ -264,6 +265,7 @@ function Dashboard({ mothers, summary, activeRefs, onOpenMother, onRecordVisit, 
 
   return (
     <>
+      {activeRefs.length > 0 && <ActiveStrip refs={activeRefs} onTrack={onTrack} />}
       <div className="rd-stats">
         <StatCard icon="calendar" label="Due today" value={due} hint="Antenatal visits scheduled today" onClick={() => onMothers("due")} />
         <StatCard icon="clock" label="Overdue" value={overdue} hint="Missed their last visit" tone={overdue ? "red" : undefined} onClick={() => onMothers("overdue")} />
@@ -348,6 +350,28 @@ function StatCard({ icon, label, value, hint, tone, onClick }: { icon: IconName;
 }
 
 /** One live referral: where it is in the escalation chain, with a countdown from the server's next due time. */
+/** Urgent things first: every referral still waiting, with a live clock, above everything else. */
+function ActiveStrip({ refs, onTrack }: { refs: ReferralDto[]; onTrack: (id: string) => void }) {
+  const now = useNow(500);
+  const clock = (ms: number) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
+  return (
+    <section className="rd-active" aria-label="Active referrals">
+      <div className="rd-active__label"><span className="rd-esc__pulse" aria-hidden="true" />Active referrals</div>
+      <div className="rd-active__list">
+        {refs.map((r) => {
+          const tone = r.notYetSent ? "grey" : (r.level ?? 1) >= 3 ? "red" : (r.level ?? 1) >= 2 ? "amber" : "red";
+          return (
+            <button type="button" key={r.id} className={`rd-active__item rd-active__item--${tone}`} onClick={() => onTrack(r.id)}>
+              <span><strong>{r.motherName}</strong><small>{r.notYetSent ? "Saved · sends when connected" : `To ${facilityName(r.toFacilityId)} · level ${r.level ?? 1}`}</small></span>
+              <time>{r.notYetSent ? "—" : clock(now - r.dispatchedAt)}</time>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 function LiveReferral({ r, onClick }: { r: ReferralDto; onClick: () => void }) {
   const now = useNow(500);
   const acked = !!r.acknowledgedAt;

@@ -36,7 +36,7 @@ export function AdminWorkspace() {
   return (
     <div className="rd rd-shell">
       <aside className="rd-side">
-        <div className="rd-brand"><span className="rd-brand__mark">MC</span><div><strong>Mama Care</strong><small>Administration</small></div></div>
+        <div className="rd-brand"><span className="rd-brand__mark"><img src="/logo-mark.svg" alt="" /></span><div><strong>Mama Care</strong><small>Administration</small></div></div>
         <nav className="rd-nav" aria-label="Admin">
           {NAV.map(([k, label, icon]) => (
             <button key={k} type="button" aria-current={page === k ? "page" : undefined} onClick={() => { setPage(k); window.scrollTo({ top: 0 }); }}>

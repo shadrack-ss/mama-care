@@ -227,7 +227,7 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ facilities: numb
         await tx.contact.create({ data: { id: uuidv7(), episodeId, facilityId: KAM, type: 'ANC', scheduledAt: at, clientTime: t, idemKey: `seed-contact-${i}-next` } });
       }
       await risk.reevaluate(tx, episodeId, now);
-    }, { timeout: 60_000, maxWait: 20_000 }); // remote databases (Neon) need more than the 5 s default
+    }, { timeout: 300_000, maxWait: 60_000 }); // remote databases (Neon, far away) can need minutes per mother
   }
   return { facilities: FACILITIES.length, users, mothers: names.length };
 }
