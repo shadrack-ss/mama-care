@@ -109,7 +109,7 @@ export function FamilyApp({ session, onSignOut }: { session: FamilySession; onSi
   const q = useQuery({ queryKey: ["family"], queryFn: () => api.familyMe(), refetchInterval: 3000 });
   const v = q.data;
   const mother = session.role === "MOTHER";
-  if (!v) return <div className="app"><main className="main"><p className="muted">Loading…</p></main></div>;
+  if (!v) return <div className="fam-theme"><div className="app"><main className="main"><div className="fam-skeleton" aria-label="Loading"><i /><i /><i /></div></main></div></div>;
 
   const kin = v.kinName ?? "your next of kin";
   const meta: Record<Screen, { title: string; subtitle?: string; back?: Screen; brand?: boolean }> = {
@@ -131,7 +131,7 @@ export function FamilyApp({ session, onSignOut }: { session: FamilySession; onSi
   const tabOf = (s: Screen): Screen => (s === "visits" || s === "referral" || s === "help" ? "home" : s === "preview" ? "privacy" : s);
 
   return (
-    <div className="app">
+    <div className="fam-theme"><div className="app">
       <AppBar title={m.title} subtitle={m.subtitle} brand={m.brand} offline={false} unsent={0} onBack={m.back ? () => setScreen(m.back!) : undefined} />
       <main className="main">
         {screen === "home" && (mother ? <MotherHome v={v} go={setScreen} /> : <KinHome v={v} go={setScreen} onSignOut={onSignOut} />)}
@@ -148,7 +148,7 @@ export function FamilyApp({ session, onSignOut }: { session: FamilySession; onSi
           <button key={s} className={tabOf(screen) === s ? "active" : ""} onClick={() => setScreen(s)}><span aria-hidden="true">{icon}</span>{label}</button>
         ))}
       </nav>
-    </div>
+    </div></div>
   );
 }
 
