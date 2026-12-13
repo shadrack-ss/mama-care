@@ -1,5 +1,5 @@
 import type {
-  FamilyDemoAccountWire, FamilyHelpResponse, FamilyReportRequest, FamilyReportResponse, FamilySharingWire, FamilyVerifyResponse, FamilyViewWire,
+  InviteUserResponse, ResetPassphraseResponse, FamilyDemoAccountWire, FamilyHelpResponse, FamilyReportRequest, FamilyReportResponse, FamilySharingWire, FamilyVerifyResponse, FamilyViewWire,
   AdminDashboardWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest,
   DuplicateCandidateWire, FlagDetailWire, HomeSummaryWire, LoginResponse, MessageWire, MotherWire, RecordContactRequest,
   RecordDeliveryRequest, RecordObservationRequest, ReferralDetailWire, ReferralWire, RegisterMotherRequest, SessionWire, TimelineEntryWire,
@@ -33,7 +33,9 @@ export interface WireApi {
   duplicateCheck(req: { name: string; village: string; dateOfBirth?: string; estimatedAge?: number; phone?: string }): Promise<DuplicateCandidateWire[]>;
   adminDashboard(): Promise<AdminDashboardWire>;
   adminUsers(): Promise<AdminUserWire[]>;
-  inviteUser(req: { name: string; phone: string; facilityId: string; role: "NURSING" | "CLINICAL" | "ADMIN" }): Promise<AdminUserWire>;
+  inviteUser(req: { name: string; phone: string; facilityId: string; role: "NURSING" | "CLINICAL" | "ADMIN" }): Promise<InviteUserResponse>;
+  resetPassphrase(userId: string): Promise<ResetPassphraseResponse>;
+  changePassphrase(req: { currentPassphrase: string; newPassphrase: string }): Promise<{ ok: true }>;
   getChain(facilityId: string, type: ChainWire["type"]): Promise<ChainWire>;
   saveChain(chain: ChainWire): Promise<ChainWire>;
   adminAudit(): Promise<AuditEntryWire[]>;
@@ -97,7 +99,7 @@ export function adaptApi(w: WireApi): Api {
     login: async (identifier, passphrase) => {
       const r = await w.login({ identifier, passphrase });
       accessToken = r.accessToken;
-      return r.session;
+      return r.mustChangePassphrase ? { ...r.session, mustChangePassphrase: true } : r.session;
     },
     me: () => w.me(),
     logout: async () => { await w.logout(); accessToken = null; },
@@ -117,6 +119,8 @@ export function adaptApi(w: WireApi): Api {
     adminDashboard: () => w.adminDashboard(),
     adminUsers: () => w.adminUsers(),
     inviteUser: (req) => w.inviteUser(req),
+    resetPassphrase: (id) => w.resetPassphrase(id),
+    changePassphrase: async (currentPassphrase, newPassphrase) => { await w.changePassphrase({ currentPassphrase, newPassphrase }); },
     getChain: (f, t) => w.getChain(f, t),
     saveChain: (c) => w.saveChain(c),
     adminAudit: () => w.adminAudit(),

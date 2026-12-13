@@ -595,3 +595,71 @@ test('contract: duplicate check before registering (own facility only, never mer
   assert.ok(audit.length >= 3);
   assert.ok(audit.every((a) => !JSON.stringify(a.detail).includes('Harriet') && !JSON.stringify(a.detail).includes('013')));
 });
+
+test('contract: invite gives a temporary passphrase, first sign-in must set their own (AUTH-11, AUTH-12)', async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const admin = await login('ADM-001');
+  const kam = admin.session.memberships.find((m) => m.facilityName.startsWith('Kamwokya'));
+  const nurse = await login('KAM-001');
+
+  // Invite: saved, Invited, and the one-time temporary passphrase comes back once.
+  const invite = { name: 'Grace Tester', phone: '+256775550999', facilityId: kam.facilityId, role: 'NURSING' };
+  assertContract('POST /admin/users', 'request', invite);
+  const inv = await call('POST', '/admin/users', admin.accessToken, invite);
+  assert.equal(inv.status, 200, JSON.stringify(inv.body));
+  assertContract('POST /admin/users', 'response', inv.body);
+  assert.equal(inv.body.status, 'INVITED');
+  const temp = inv.body.temporaryPassphrase;
+  assert.match(temp, /^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  const row = await prisma.user.findUnique({ where: { id: inv.body.id } });
+  assert.ok(!JSON.stringify(row).includes(temp), 'the temporary passphrase is stored only as a hash');
+
+  // First sign-in with it works but is told to change, and nothing else opens.
+  const first = await call('POST', '/auth/login', undefined, { identifier: inv.body.staffId, passphrase: temp });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assertContract('POST /auth/login', 'response', first.body);
+  assert.equal(first.body.mustChangePassphrase, true);
+  const tok = first.body.accessToken;
+  assert.equal((await call('GET', '/me', tok)).status, 200, 'who am I is allowed');
+  for (const [m, p] of [['GET', '/mothers'], ['GET', '/home/summary'], ['GET', '/referrals']]) {
+    const r = await call(m, p, tok);
+    assert.equal(r.status, 403, `${m} ${p} is refused until a passphrase is set`);
+  }
+  assert.equal((await call('GET', '/admin/users', tok)).status, 403);
+
+  // Choosing the same passphrase, a short one, or a wrong current one is refused.
+  assert.equal((await call('POST', '/auth/passphrase', tok, { currentPassphrase: temp, newPassphrase: temp })).status, 400);
+  assert.equal((await call('POST', '/auth/passphrase', tok, { currentPassphrase: temp, newPassphrase: 'short' })).status, 400);
+  assert.equal((await call('POST', '/auth/passphrase', tok, { currentPassphrase: 'WRONG-WRONG-WRNG', newPassphrase: 'a-new-passphrase-1' })).status, 401);
+
+  // Setting their own: Active, the old temporary one stops working, everything opens.
+  const mine = 'my-own-passphrase-7';
+  const set = { currentPassphrase: temp, newPassphrase: mine };
+  assertContract('POST /auth/passphrase', 'request', set);
+  const ok = await call('POST', '/auth/passphrase', tok, set);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assertContract('POST /auth/passphrase', 'response', ok.body);
+  assert.equal((await call('GET', '/mothers', tok)).status, 200, 'the same token works once the passphrase is set');
+  assert.equal((await call('POST', '/auth/login', undefined, { identifier: inv.body.staffId, passphrase: temp })).status, 401);
+  const again = await call('POST', '/auth/login', undefined, { identifier: inv.body.staffId, passphrase: mine });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.mustChangePassphrase, undefined);
+  const list = await call('GET', '/admin/users', admin.accessToken);
+  assert.equal(list.body.find((u) => u.id === inv.body.id).status, 'ACTIVE');
+
+  // Admin reset: a new temporary passphrase, back to Invited, old passphrase dead. Not on yourself; not by a nurse.
+  const reset = await call('POST', `/admin/users/${inv.body.id}/reset`, admin.accessToken, {});
+  assert.equal(reset.status, 200, JSON.stringify(reset.body));
+  assertContract('POST /admin/users/:id/reset', 'response', reset.body);
+  assert.equal((await call('POST', '/auth/login', undefined, { identifier: inv.body.staffId, passphrase: mine })).status, 401);
+  const relogin = await call('POST', '/auth/login', undefined, { identifier: inv.body.staffId, passphrase: reset.body.temporaryPassphrase });
+  assert.equal(relogin.status, 200);
+  assert.equal(relogin.body.mustChangePassphrase, true);
+  assert.equal((await call('POST', `/admin/users/${admin.session.user.id}/reset`, admin.accessToken, {})).status, 403, 'not your own account');
+  assert.equal((await call('POST', `/admin/users/${inv.body.id}/reset`, nurse.accessToken, {})).status, 403, 'a nurse cannot reset');
+
+  // The audit trail records the steps but never a passphrase.
+  const audits = await prisma.auditEntry.findMany({ where: { action: { in: ['admin.invite_user', 'auth.passphrase_changed', 'admin.reset_passphrase'] } } });
+  assert.ok(audits.length >= 3);
+  assert.ok(audits.every((a) => !JSON.stringify(a.detail).includes(temp) && !JSON.stringify(a.detail).includes(mine)));
+});

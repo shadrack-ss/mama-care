@@ -216,8 +216,8 @@ Format: **ID — requirement.** Priority · Status. *Acceptance:* testable crite
 | AUTH-8 | **Sign out** is available on every staff screen: phone header, laptop sidebar, Settings, admin sidebar. It drops the token and tells the server. | P0 | Built |
 | AUTH-9 | **Session expiry:** on a 401 the app shows a "Session expired" screen (Figma E7), keeps unsent data, and returns to sign-in without data loss. | P1 | To build |
 | AUTH-10 | **Refresh token as an httpOnly cookie** with rotation, replacing a long-lived access token in browser storage. | P1 | To build |
-| AUTH-11 | **Passphrase reset** by an administrator (one-time temporary passphrase, forced change on first sign-in). | P1 | To build |
-| AUTH-12 | **Invite flow:** an invited user signs in the first time and sets their own passphrase; status moves from Invited to Active. | P1 | Partial (invite and status exist; first-login set-passphrase to build) |
+| AUTH-11 | **Passphrase reset** by an administrator (one-time temporary passphrase, forced change on first sign-in). | P1 | Built (contract v2.5) |
+| AUTH-12 | **Invite flow:** an invited user signs in the first time with a one-time temporary passphrase and must set their own; status moves from Invited to Active. Enforced on the server. | P1 | Built (contract v2.5). No SMS yet: the administrator hands the passphrase over in person or by phone |
 | AUTH-13 | The sign-in screen offers one-tap demo accounts only when `VITE_DEMO_LOGIN` is on (default on for demo, removed with `VITE_DEMO_LOGIN=false`). | P0 | Built |
 | AUTH-14 | Family sign-in: phone number plus 6-digit SMS code; codes are keyed-hashed, expire in 10 minutes, allow 5 tries and one use; a new code for the same number is rate limited. An unknown number gets the same answer and no code. | P0 | Built |
 | AUTH-15 | A family token is refused by every staff route and a staff token by every family route. | P0 | Built |
@@ -231,7 +231,7 @@ Format: **ID — requirement.** Priority · Status. *Acceptance:* testable crite
 |---|---|---|---|
 | USR-1 | Administrator lists users with role, facility, status (Active, Invited, Disabled) and last-active time. | P0 | Built (list, role, status) |
 | USR-2 | Administrator invites a user: name, phone, facility, role. | P0 | Built |
-| USR-3 | Administrator edits a user's role, facility or phone, and **disables** or re-enables a user. A disabled user is signed out on the next request. | P1 | To build |
+| USR-3 | Administrator edits a user's role, facility or phone, and **disables** or re-enables a user. A disabled user is signed out on the next request. **Reset passphrase is built (v2.5).** | P1 | Partial (reset built; edit and disable to build) |
 | USR-4 | Users can have several facility memberships with different roles. | P0 | Built |
 | USR-5 | Administrator manages **facilities**: name, MoH code, level, district, phone, on-duty contact. | P1 | To build |
 | USR-6 | Role changes and disables write an audit entry. | P0 | Partial |

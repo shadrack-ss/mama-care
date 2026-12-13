@@ -912,3 +912,7 @@ button.rd-list__item:hover { background: #fafcfe; }
   .rd-main, .rd-content, .rd-content > *, .rd-page, .rd-page > *, .rd-grid-2 > *, .rd-side-stack, .rd-stats > * { min-width: 0; }
   .rd-stats--3 { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Set-your-passphrase step */
+.rd-auth__fields label small { display: block; margin-top: 4px; font-size: 12px; color: var(--rd-muted); font-weight: 400; }
+.rd-auth__fields label small.rd-auth__error-text { color: var(--rd-red); }

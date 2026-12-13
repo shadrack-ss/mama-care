@@ -62,3 +62,18 @@ export const META = {
 export async function getWrappedKey(): Promise<WrappedKey | undefined> {
   return (await db.meta.get(META.wrappedKey))?.value as WrappedKey | undefined;
 }
+
+/** Writes queued on this device that the server has not accepted yet. */
+export const unsentCount = () => db.outbox.count();
+
+/**
+ * Forget everything stored on this device (cached lists and the data key). Only called when nothing is queued
+ * and the server has just accepted the sign-in, so the cache is re-fetchable and no clinical write is lost.
+ */
+export async function resetLocalStore(): Promise<void> {
+  await db.transaction("rw", db.records, db.outbox, db.meta, async () => {
+    await db.records.clear();
+    await db.outbox.clear();
+    await db.meta.delete(META.wrappedKey);
+  });
+}

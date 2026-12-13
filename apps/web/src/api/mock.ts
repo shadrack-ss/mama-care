@@ -45,6 +45,8 @@ interface Db {
   users?: AdminUserWire[]; chains?: Record<string, ChainWire>; audit?: AuditEntryWire[];
   flags?: StoredFlag[]; events?: (TimelineEntryWire & { motherId: string })[];
   family?: { sharing: Record<string, FamilyViewWire["sharing"]>; codes: Record<string, string>; reports: unknown[] };
+  /** Staff created by an invite or reset: their passphrase, and whether it is still the temporary one. */
+  invited?: Record<string, { session: SessionWire; pass: string; temp: boolean; userId: string }>;
 }
 type StoredFlag = FlagDetailWire & { evidence: Record<string, unknown>; message: string };
 
@@ -267,11 +269,24 @@ const wait = async () => {
   await new Promise((r) => setTimeout(r, typeof localStorage === "undefined" ? 0 : 60));
   if (!up) throw new NetworkError();
 };
+const tempPassphrase = () => {
+  const A = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  const g = () => Array.from({ length: 4 }, () => A[Math.floor(Math.random() * A.length)]).join("");
+  return `${g()}-${g()}-${g()}`;
+};
 const code = () => Array.from({ length: 6 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)]).join("");
 
 export const mockWireApi: WireApi = {
   async login({ identifier, passphrase }) {
     await wait();
+    const inv = load().invited?.[identifier.toUpperCase()];
+    if (inv) {
+      if (passphrase !== inv.pass) throw new Error("Staff ID or passphrase not recognised");
+      currentUser = inv.session.user.name;
+      currentFacility = inv.session.memberships[0]!.facilityId;
+      mockSession = inv.session;
+      return { accessToken: `mock.${inv.session.user.staffId}.${clock()}`, session: inv.session, ...(inv.temp ? { mustChangePassphrase: true } : {}) } satisfies LoginResponse;
+    }
     const staffId = ACCOUNTS[identifier.toUpperCase()] ? identifier.toUpperCase() : PHONES[identifier.replace(/\s/g, "")];
     const session = staffId ? ACCOUNTS[staffId] : undefined;
     if (!session || passphrase !== DEMO_PASSPHRASE) throw new Error("Staff ID or passphrase not recognised");
@@ -612,9 +627,44 @@ export const mockWireApi: WireApi = {
       status: "INVITED", lastActiveAt: null,
     };
     db.users!.unshift(u);
+    const temporaryPassphrase = tempPassphrase();
+    const role = req.role as "NURSING" | "CLINICAL" | "ADMIN";
+    db.invited = { ...(db.invited ?? {}), [u.staffId]: { userId: u.id, pass: temporaryPassphrase, temp: true,
+      session: { user: { id: u.id, staffId: u.staffId, name: u.name }, memberships: [{ facilityId: req.facilityId, facilityName: u.facilityName, role }] } } };
     log(db, "Invited user", u.name);
     save(db);
-    return u;
+    return { ...u, temporaryPassphrase };
+  },
+  async resetPassphrase(userId) {
+    await wait();
+    const db = load();
+    const u = db.users!.find((x) => x.id === userId);
+    if (!u) throw new Error("User not found");
+    const base = db.invited?.[u.staffId]?.session ?? ACCOUNTS[u.staffId];
+    if (!base) throw new Error("User not found");
+    const temporaryPassphrase = tempPassphrase();
+    db.invited = { ...(db.invited ?? {}), [u.staffId]: { session: base, userId: u.id, pass: temporaryPassphrase, temp: true } };
+    u.status = "INVITED";
+    log(db, "Reset passphrase", u.name);
+    save(db);
+    return { ok: true as const, temporaryPassphrase };
+  },
+  async changePassphrase({ currentPassphrase, newPassphrase }) {
+    await wait();
+    const db = load();
+    const staffId = mockSession?.user.staffId ?? "";
+    const inv = db.invited?.[staffId];
+    const current = inv ? inv.pass : DEMO_PASSPHRASE;
+    if (currentPassphrase !== current) throw new Error("The current passphrase is not correct");
+    if (newPassphrase === currentPassphrase) throw new Error("Choose a passphrase different from the temporary one");
+    if (newPassphrase.length < 8) throw new Error("Passphrase too short");
+    if (inv) {
+      db.invited = { ...db.invited, [staffId]: { ...inv, pass: newPassphrase, temp: false } };
+      const u = db.users!.find((x) => x.staffId === staffId);
+      if (u) u.status = "ACTIVE";
+    }
+    save(db);
+    return { ok: true as const };
   },
   async getChain(facilityId, type) { await wait(); return chainOf(load(), facilityId, type); },
   async saveChain(chain) {

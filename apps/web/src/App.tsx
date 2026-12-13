@@ -28,6 +28,7 @@ import { loadPendingReferrals, useSync } from "./state/sync";
 import { db } from "./lib/storage/db";
 import type { TimelineEntryWire } from "@mama-care/shared";
 import { Landing } from "./redesign/Landing";
+import { SetPassphrase } from "./redesign/SetPassphrase";
 import { FamilySignInPage, StaffSignIn } from "./redesign/SignInPage";
 import { NurseWorkspace } from "./redesign/NurseWorkspace";
 import "./redesign/redesign.css";
@@ -232,7 +233,7 @@ function App() {
   const [family, setFamily] = useState<FamilySession | null>(null);
   // Before sign-in: the public landing page, then staff or family sign-in (web/redesign).
   const [entry, setEntry] = useState<"landing" | "staff" | "family">("landing");
-  const { session, membership, key, locked, offline, signOut, needsFacility } = useApp();
+  const { session, membership, key, locked, offline, signOut, needsFacility, mustChange } = useApp();
   const sync = useSync();
   const qc = useQueryClient();
   const [screen, setScreen] = useState<Screen>("home");
@@ -306,6 +307,7 @@ function App() {
       ? <FamilySignInPage onSignedIn={setFamily} onStaff={() => setEntry("staff")} onHome={() => setEntry("landing")} />
       : <StaffSignIn onFamily={() => setEntry("family")} onHome={() => setEntry("landing")} />;
   }
+  if (mustChange) return <SetPassphrase />; // a temporary passphrase opens only this step (the server enforces it too)
   if (locked || !key) return <div className="app"><main className="main main--signin"><Unlock /></main></div>;
   if (needsFacility) return <div className="app"><main className="main main--signin"><ChooseFacility /></main></div>;
   if (!notifDone) return <div className="app"><main className="main main--signin"><NotificationPrompt onDone={() => { void db.meta.put({ key: "notifPromptDone", value: true }); setNotifDone(true); }} /></main></div>;

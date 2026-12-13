@@ -38,6 +38,16 @@ export class AdminController {
     return this.admin.invite(user, body);
   }
 
+  @Post('users/:id/reset')
+  @HttpCode(200)
+  resetPassphrase(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ContractBody('POST /admin/users/:id/reset')) _body: Record<string, never>,
+  ) {
+    return this.admin.resetPassphrase(user, id);
+  }
+
   @Get('chains/:facilityId/:type')
   getChain(@CurrentUser() user: AuthUser, @Param('facilityId', ParseUUIDPipe) facilityId: string, @Param('type') type: string) {
     requireRole(user, facilityId, ['ADMIN']);

@@ -2,8 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { DataKey } from "../lib/storage/crypto";
 import { accessToken, api, NetworkError, type Membership, type Session } from "../api";
 import { setNetwork } from "../api/mock";
-import { createWrappedKey, exportDataKey, importDataKey, unlock as unwrapKey } from "../lib/storage/crypto";
-import { META, db, getWrappedKey } from "../lib/storage/db";
+import { createWrappedKey, exportDataKey, importDataKey, rewrapKey, unlock as unwrapKey } from "../lib/storage/crypto";
+import { META, db, getWrappedKey, resetLocalStore, unsentCount } from "../lib/storage/db";
 import { requestPersistentStorage } from "../lib/storage/persist";
 
 /**
@@ -14,7 +14,7 @@ import { requestPersistentStorage } from "../lib/storage/persist";
  */
 const REMEMBER = import.meta.env.VITE_REMEMBER_TAB !== "false" && !!import.meta.env.VITE_API_URL;
 const TAB = "mc.tab";
-interface TabState { session: Session; facilityId: string | null; chosen: boolean; key: string | null }
+interface TabState { session: Session; facilityId: string | null; chosen: boolean; key: string | null; mustChange?: boolean }
 const readTab = (): TabState | null => {
   if (!REMEMBER) return null;
   try { return JSON.parse(sessionStorage.getItem(TAB) ?? "null") as TabState | null; } catch { return null; }
@@ -39,6 +39,11 @@ interface AppState {
   signIn: (identifier: string, passphrase: string) => Promise<void>;
   unlock: (passphrase: string) => Promise<void>;
   signOut: () => void;
+  /** Signed in with a temporary passphrase: only the set-your-own step is open (server-enforced). */
+  mustChange: boolean;
+  /** The temporary passphrase is remembered in memory from the sign-in, so only the new one is asked for. After a refresh it must be typed again. */
+  knowsTemporary: boolean;
+  changePassphrase: (newPassphrase: string, currentPassphrase?: string) => Promise<void>;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -53,6 +58,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [facilityId, setFacilityId] = useState<string | null>(null);
   const [key, setKey] = useState<DataKey | null>(null);
   const [locked, setLocked] = useState(false);
+  const [mustChange, setMustChange] = useState(false);
+  const tempRef = useRef<string | null>(null);
   const [facilityChosen, setFacilityChosen] = useState(true);
   const [online, setOnline] = useState(navigator.onLine);
   const [simulatedOffline, setSimulatedOffline] = useState(false);
@@ -69,7 +76,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await api.me(); // 401 when the token expired or the server restarted its secret
         const k = saved.key ? await importDataKey(saved.key).catch(() => null) : null;
         if (cancelled) return;
-        setSession(saved.session); setFacilityId(saved.facilityId); setFacilityChosen(saved.chosen);
+        setSession(saved.session); setFacilityId(saved.facilityId); setFacilityChosen(saved.chosen); setMustChange(!!saved.mustChange);
         if (k) { setKey(k); setLocked(false); } else setLocked(true); // no key (idle-locked): the passphrase screen
       } catch (e) {
         if (!(e instanceof NetworkError)) { sessionStorage.removeItem(TAB); accessToken.set(null); }
@@ -87,11 +94,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void (async () => {
       const exported = key ? await exportDataKey(key).catch(() => null) : null;
       if (cancelled) return;
-      const state: TabState = { session, facilityId, chosen: facilityChosen, key: exported };
+      const state: TabState = { session, facilityId, chosen: facilityChosen, key: exported, mustChange };
       try { sessionStorage.setItem(TAB, JSON.stringify(state)); } catch { /* storage blocked */ }
     })();
     return () => { cancelled = true; };
-  }, [session, facilityId, facilityChosen, key, restoring]);
+  }, [session, facilityId, facilityChosen, key, restoring, mustChange]);
 
   const offline = !online || simulatedOffline;
   useEffect(() => { setNetwork(!offline); }, [offline]);
@@ -115,11 +122,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => { window.clearTimeout(idle.current); events.forEach((e) => window.removeEventListener(e, reset)); };
   }, [key]);
 
-  const openLocalStore = useCallback(async (passphrase: string) => {
+  const openLocalStore = useCallback(async (passphrase: string, serverConfirmed = false) => {
     const wrapped = await getWrappedKey();
     if (wrapped) {
       try { return await unwrapKey(passphrase, wrapped); }
-      catch { throw new Error("Passphrase does not match the one set on this phone"); }
+      catch {
+        // The server just accepted this passphrase, but it is not the one this device was set up with (another
+        // person signed in here before, or the passphrase was changed elsewhere). Starting fresh is safe only when
+        // nothing is queued: the cached lists are re-fetched, and no unsent clinical write can be lost.
+        if (serverConfirmed && (await unsentCount()) === 0) await resetLocalStore();
+        else throw new Error(serverConfirmed
+          ? "This device holds unsent data locked with a different passphrase. Sign in with that passphrase first so it can be sent."
+          : "Passphrase does not match the one set on this phone");
+      }
     }
     const created = await createWrappedKey(passphrase);
     await db.meta.put({ key: META.wrappedKey, value: created.wrapped });
@@ -128,17 +143,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signIn = useCallback(async (identifier: string, passphrase: string) => {
-    let s: Session;
+    let s: Session & { mustChangePassphrase?: boolean };
+    let serverConfirmed = true;
     try {
       s = await api.login(identifier, passphrase);
-      await db.meta.put({ key: META.session, value: s });
+      const { mustChangePassphrase: _skip, ...plain } = s; // the cached copy never carries the first-login flag
+      void _skip;
+      await db.meta.put({ key: META.session, value: plain });
     } catch (e) {
       // A provisioned phone can unlock without a connection (SRS 5.4).
       const cached = (await db.meta.get(META.session))?.value as Session | undefined;
-      if (e instanceof NetworkError && cached && cached.user.staffId.toLowerCase() === identifier.toLowerCase()) s = cached;
+      if (e instanceof NetworkError && cached && cached.user.staffId.toLowerCase() === identifier.toLowerCase()) { s = cached; serverConfirmed = false; }
       else throw e;
     }
-    const k = await openLocalStore(passphrase);
+    const k = await openLocalStore(passphrase, serverConfirmed);
+    tempRef.current = s.mustChangePassphrase ? passphrase : null;
+    setMustChange(!!s.mustChangePassphrase);
     setSession(s); setFacilityId(s.memberships[0]?.facilityId ?? null); setKey(k); setLocked(false);
     setFacilityChosen(s.memberships.length === 1);
   }, [openLocalStore]);
@@ -147,10 +167,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setKey(await openLocalStore(passphrase)); setLocked(false);
   }, [openLocalStore]);
 
+  const changePassphrase = useCallback(async (newPassphrase: string, currentArg?: string) => {
+    const currentPassphrase = currentArg ?? tempRef.current;
+    if (!currentPassphrase) throw new Error("Enter the temporary passphrase you were given");
+    await api.changePassphrase(currentPassphrase, newPassphrase); // the server checks the current one and records the change
+    const wrapped = await getWrappedKey();
+    if (wrapped) await db.meta.put({ key: META.wrappedKey, value: await rewrapKey(currentPassphrase, newPassphrase, wrapped) });
+    tempRef.current = null;
+    setMustChange(false);
+  }, []);
+
   const signOut = useCallback(() => {
     void api.logout().catch(() => undefined); // best effort: the server forgets nothing it stores, but the token is dropped either way
     accessToken.set(null);
-    setKey(null); setSession(null); setFacilityId(null); setLocked(false);
+    setKey(null); setSession(null); setFacilityId(null); setLocked(false); setMustChange(false); tempRef.current = null;
   }, []);
 
   const membership = session?.memberships.find((m) => m.facilityId === facilityId) ?? session?.memberships[0] ?? null;
@@ -158,8 +188,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AppState>(() => ({
     session, membership, setFacility: (f: string) => { setFacilityId(f); setFacilityChosen(true); },
     needsFacility: !!session && !facilityChosen, key, locked, offline, simulatedOffline,
-    setSimulatedOffline, signIn, unlock, signOut,
-  }), [session, membership, key, locked, offline, simulatedOffline, signIn, unlock, signOut, facilityChosen]);
+    setSimulatedOffline, signIn, unlock, signOut, mustChange, changePassphrase, knowsTemporary: !!tempRef.current,
+  }), [session, membership, key, locked, offline, simulatedOffline, signIn, unlock, signOut, facilityChosen, mustChange, changePassphrase]);
 
   if (restoring) return <div className="app"><main className="main"><p className="muted">Restoring your session…</p></main></div>;
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
