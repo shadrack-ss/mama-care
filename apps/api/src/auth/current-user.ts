@@ -61,6 +61,17 @@ export const IS_FAMILY = 'isFamily';
 /** Marks a route that only a family token (mother or next of kin) may call; staff tokens get 401. */
 export const FamilyOnly = () => SetMetadata(IS_FAMILY, true);
 
+export const IS_ANY = 'isAnyUser';
+/** A route open to either kind of signed-in person: a mother or next of kin (family token) or staff. The handler sees which. */
+export const AnyUser = () => SetMetadata(IS_ANY, true);
+
+/** Whoever is calling an AnyUser route: exactly one of the two is set. */
+export interface Caller { user?: AuthUser; family?: FamilyViewer }
+export const CurrentCaller = createParamDecorator((_: unknown, ctx: ExecutionContext): Caller => {
+  const req = ctx.switchToHttp().getRequest<{ user?: AuthUser; family?: FamilyViewer }>();
+  return { user: req.user, family: req.family };
+});
+
 export const CurrentFamily = createParamDecorator((_: unknown, ctx: ExecutionContext): FamilyViewer => {
   return ctx.switchToHttp().getRequest<{ family: FamilyViewer }>().family;
 });

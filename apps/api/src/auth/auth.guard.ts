@@ -2,7 +2,7 @@ import { CanActivate, ExecutionContext, ForbiddenException, Injectable, Unauthor
 import { Reflector } from '@nestjs/core';
 import type { Role } from '@mama-care/shared';
 import { PrismaService } from '../prisma/prisma.service';
-import { ALLOW_FIRST_LOGIN, IS_FAMILY, IS_PUBLIC, type AuthUser, type FamilyViewer } from './current-user';
+import { ALLOW_FIRST_LOGIN, IS_ANY, IS_FAMILY, IS_PUBLIC, type AuthUser, type FamilyViewer } from './current-user';
 import { verifyToken } from './token';
 
 /**
@@ -28,7 +28,9 @@ export class AuthGuard implements CanActivate {
     if (!claims) throw new UnauthorizedException('Sign in again');
 
     // Family and staff tokens are not interchangeable in either direction.
-    const familyRoute = !!this.reflector.getAllAndOverride<boolean>(IS_FAMILY, [ctx.getHandler(), ctx.getClass()]);
+    // A route marked AnyUser (the community) takes whichever kind of token arrives and loads that kind of person.
+    const anyRoute = !!this.reflector.getAllAndOverride<boolean>(IS_ANY, [ctx.getHandler(), ctx.getClass()]);
+    const familyRoute = anyRoute ? claims.aud === 'family' : !!this.reflector.getAllAndOverride<boolean>(IS_FAMILY, [ctx.getHandler(), ctx.getClass()]);
     if (familyRoute !== (claims.aud === 'family')) throw new UnauthorizedException('Sign in again');
     if (familyRoute) {
       const viewer = await loadFamilyViewer(this.prisma, claims.sub, claims.role, claims.kin ?? null);

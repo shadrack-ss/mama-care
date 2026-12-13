@@ -7,7 +7,7 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider  = "postgresql"
   url       = env("DATABASE_URL")
   // Migrations bypass the pooler (Neon): DIRECT_URL is the non-pooled connection string.
   directUrl = env("DIRECT_URL")
@@ -647,4 +647,127 @@ model RecordAccess {
   @@index([motherId, facilityId])
   @@index([facilityId, expiresAt])
   @@map("record_access")
+}
+
+/// Community (contract v2.9). Posts are public to every signed-in mother and clinician, so they carry only a handle.
+/// authorMotherId / authorUserId stay on the server: ownership and moderation, never in a response.
+model CommunityRoom {
+  id          String @id @db.Uuid
+  slug        String @unique
+  name        String
+  description String
+  /// Hosted by nurses or doctors; null is an open room.
+  hostRole    Role?  @map("host_role")
+  sortOrder   Int    @default(0) @map("sort_order")
+
+  @@map("community_room")
+}
+
+/// A mother's public name (Mama-4821), made on first use. Never derived from her name, phone or ID.
+model CommunityProfile {
+  motherId  String   @id @map("mother_id") @db.Uuid
+  handle    String   @unique
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("community_profile")
+}
+
+model CommunityPost {
+  id              String    @id @db.Uuid
+  roomId          String    @map("room_id") @db.Uuid
+  title           String
+  body            String
+  /// MOTHER, NURSING, CLINICAL or ADMIN, from the server at write time.
+  authorKind      String    @map("author_kind")
+  authorMotherId  String?   @map("author_mother_id") @db.Uuid
+  authorUserId    String?   @map("author_user_id") @db.Uuid
+  /// "Mama-4821" or "Nurse Prossy" as shown.
+  authorName      String    @map("author_name")
+  authorFacility  String?   @map("author_facility")
+  /// Where the author belongs, for the audit trail only.
+  facilityId      String?   @map("facility_id") @db.Uuid
+  idemKey         String    @unique @map("idem_key")
+  status          String    @default("VISIBLE")
+  hiddenReason    String?   @map("hidden_reason")
+  dangerSign      Boolean   @default(false) @map("danger_sign")
+  score           Int       @default(0)
+  replyCount      Int       @default(0) @map("reply_count")
+  answeredByStaff Boolean   @default(false) @map("answered_by_staff")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  deletedAt       DateTime? @map("deleted_at")
+
+  @@index([roomId, createdAt])
+  @@index([status])
+  @@index([authorMotherId])
+  @@map("community_post")
+}
+
+model CommunityReply {
+  id             String    @id @db.Uuid
+  postId         String    @map("post_id") @db.Uuid
+  parentId       String?   @map("parent_id") @db.Uuid
+  body           String
+  authorKind     String    @map("author_kind")
+  authorMotherId String?   @map("author_mother_id") @db.Uuid
+  authorUserId   String?   @map("author_user_id") @db.Uuid
+  authorName     String    @map("author_name")
+  authorFacility String?   @map("author_facility")
+  facilityId     String?   @map("facility_id") @db.Uuid
+  idemKey        String    @unique @map("idem_key")
+  status         String    @default("VISIBLE")
+  hiddenReason   String?   @map("hidden_reason")
+  dangerSign     Boolean   @default(false) @map("danger_sign")
+  score          Int       @default(0)
+  createdAt      DateTime  @default(now()) @map("created_at")
+  deletedAt      DateTime? @map("deleted_at")
+
+  @@index([postId, createdAt])
+  @@index([status])
+  @@map("community_reply")
+}
+
+/// One vote per voter and target. voterKey is M:<motherId> or U:<userId>.
+model CommunityVote {
+  id         String @id @db.Uuid
+  voterKey   String @map("voter_key")
+  targetType String @map("target_type")
+  targetId   String @map("target_id") @db.Uuid
+  value      Int
+
+  @@unique([voterKey, targetType, targetId])
+  @@index([targetType, targetId])
+  @@map("community_vote")
+}
+
+/// One report per reporter and target. Resolved reports stay, so a decision can be explained.
+model CommunityReport {
+  id          String    @id @db.Uuid
+  targetType  String    @map("target_type")
+  targetId    String    @map("target_id") @db.Uuid
+  reporterKey String    @map("reporter_key")
+  reason      String
+  note        String?
+  /// OPEN, HIDDEN (staff hid it) or DISMISSED (staff kept it).
+  status      String    @default("OPEN")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  resolvedAt  DateTime? @map("resolved_at")
+
+  @@unique([reporterKey, targetType, targetId])
+  @@index([targetType, targetId])
+  @@index([status])
+  @@map("community_report")
+}
+
+/// In-app only. Never an SMS or a push (CLAUDE.md rule 3): a reply is not worth a text and may be about her pregnancy.
+model CommunityNotice {
+  id        String   @id @db.Uuid
+  motherId  String   @map("mother_id") @db.Uuid
+  kind      String
+  postId    String   @map("post_id") @db.Uuid
+  text      String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([motherId, read, createdAt])
+  @@map("community_notice")
 }

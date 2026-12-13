@@ -1,3 +1,4 @@
+import { Community } from "../community/Community";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { api, facilities, type ChainWire } from "../api";
@@ -5,16 +6,16 @@ import { useNow } from "../lib/labels";
 import { useApp } from "../state/app";
 import { Icon, type IconName } from "./Icon";
 
-type Page = "dashboard" | "users" | "chain" | "audit" | "messages" | "hmis";
+type Page = "dashboard" | "users" | "chain" | "audit" | "community" | "messages" | "hmis";
 const NAV: [Page, string, IconName][] = [
   ["dashboard", "Dashboard", "grid"], ["users", "Users and roles", "users"], ["chain", "Escalation chain", "alert"],
-  ["audit", "Audit log", "shield"], ["messages", "Messages", "bell"], ["hmis", "HMIS export", "chart"],
+  ["audit", "Audit log", "shield"], ["community", "Community", "heart"], ["messages", "Messages", "bell"], ["hmis", "HMIS export", "chart"],
 ];
 const LATER: Partial<Record<Page, string>> = {
   messages: "Message templates per language, with the check that keeps patient detail out of SMS and push, come after the pitch.",
   hmis: "The monthly district export (HMIS 105) comes after the pitch.",
 };
-const TITLES: Record<Page, string> = { dashboard: "District dashboard", users: "Users and roles", chain: "Escalation chain", audit: "Audit log", messages: "Messages", hmis: "HMIS export" };
+const TITLES: Record<Page, string> = { dashboard: "District dashboard", users: "Users and roles", chain: "Escalation chain", audit: "Audit log", community: "Community", messages: "Messages", hmis: "HMIS export" };
 const TYPES: [ChainWire["type"], string][] = [["URGENT", "Urgent referral"], ["ROUTINE", "Routine referral"], ["MENTAL_HEALTH", "Mental health alert"]];
 
 const initials = (n: string) => n.split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
@@ -60,6 +61,7 @@ export function AdminWorkspace() {
           {page === "users" && <UsersPage />}
           {page === "chain" && <ChainPage />}
           {page === "audit" && <AuditPage />}
+          {page === "community" && <Community staff />}
           {LATER[page] && <div className="rd-card"><div className="rd-empty"><Icon name="clock" size={22} /><p>{LATER[page]}</p></div></div>}
         </main>
       </div>

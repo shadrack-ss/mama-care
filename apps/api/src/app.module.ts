@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { AdminModule } from './admin/admin.module';
+import { CommunityModule } from './community/community.module';
 import { FamilyModule } from './family/family.module';
 import { AuditModule } from './audit/audit.service';
 import { AuthController } from './auth/auth.controller';
@@ -21,7 +22,7 @@ const embeddedWorker = process.env.RUN_WORKER === 'true' ? [WorkerModule] : [];
 
 /** Modular monolith (SDD 3.2). Every route needs a token unless marked @Public(). */
 @Module({
-  imports: [PrismaModule, AuditModule, MothersModule, ReferralModule, AdminModule, FamilyModule, ...embeddedWorker],
+  imports: [PrismaModule, AuditModule, MothersModule, ReferralModule, AdminModule, FamilyModule, CommunityModule, ...embeddedWorker],
   controllers: [HealthController, AuthController],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },

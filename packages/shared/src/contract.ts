@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { REFERRAL_STATES } from './referral-state';
+import { COMMUNITY_LIMITS, REPORT_REASONS } from './community';
 
 /**
  * WIRE CONTRACT: the exact JSON the API returns and accepts, as zod schemas.
@@ -755,6 +756,129 @@ export const errorResponse = z.object({
 });
 
 /** Every route the web calls today, with its request and response schema. */
+
+/* ------------------------------------------------------------------ Community (v2.9) */
+/** A post never carries a name, phone, facility or ID of a mother: only her handle (Mama-4821). Staff show as Nurse or Dr. with their facility. */
+export const communityAuthorWire = z.object({
+  kind: z.enum(['MOTHER', 'NURSING', 'CLINICAL', 'ADMIN']),
+  /** "Mama-4821" or "Nurse Prossy". */
+  name: z.string(),
+  /** Staff only. */
+  facilityName: z.string().optional(),
+  /** True for nurses and doctors, decided by the server from their role. */
+  verified: z.boolean(),
+});
+export const communityRoomWire = z.object({
+  id,
+  slug: z.string(),
+  name: z.string(),
+  description: z.string(),
+  /** Set for a room hosted by nurses or doctors; null for an open room. */
+  hostRole: z.enum(['NURSING', 'CLINICAL']).nullable(),
+  postCount: z.number().int().nonnegative(),
+});
+export const communityStatusWire = z.enum(['VISIBLE', 'COLLAPSED', 'HIDDEN']);
+export const communityVoteValue = z.union([z.literal(-1), z.literal(0), z.literal(1)]);
+export const communityPostWire = z.object({
+  id,
+  roomId: id,
+  title: z.string(),
+  /** Empty for a hidden post, unless the caller is staff. */
+  body: z.string(),
+  author: communityAuthorWire,
+  createdAt: iso,
+  score: z.number().int(),
+  myVote: communityVoteValue,
+  replyCount: z.number().int().nonnegative(),
+  answeredByStaff: z.boolean(),
+  dangerSign: z.boolean(),
+  status: communityStatusWire,
+  mine: z.boolean(),
+  /** Why staff hid it. Shown to staff and the author. */
+  hiddenReason: z.string().nullable(),
+  /** Staff only: open reports on it. */
+  reportCount: z.number().int().nonnegative().optional(),
+});
+export const communityReplyWire = z.object({
+  id,
+  postId: id,
+  parentId: id.nullable(),
+  body: z.string(),
+  author: communityAuthorWire,
+  createdAt: iso,
+  score: z.number().int(),
+  myVote: communityVoteValue,
+  dangerSign: z.boolean(),
+  status: communityStatusWire,
+  mine: z.boolean(),
+  hiddenReason: z.string().nullable(),
+  reportCount: z.number().int().nonnegative().optional(),
+});
+export const communityPostPageWire = z.object({ items: z.array(communityPostWire), nextCursor: z.string().nullable() });
+export const communityThreadWire = z.object({ post: communityPostWire, replies: z.array(communityReplyWire) });
+export const communityMeWire = z.object({
+  kind: z.enum(['MOTHER', 'KIN', 'NURSING', 'CLINICAL', 'ADMIN']),
+  /** A mother's handle; null for everyone else (and until her first visit to the community). */
+  handle: z.string().nullable(),
+  /** Mothers and staff write; next of kin read. */
+  canPost: z.boolean(),
+  /** Staff hide, unhide and review reports. */
+  canModerate: z.boolean(),
+  unreadNotices: z.number().int().nonnegative(),
+});
+export const createPostRequest = z.object({
+  idemKey: z.string().min(8),
+  roomId: id,
+  title: z.string().min(COMMUNITY_LIMITS.titleMin).max(COMMUNITY_LIMITS.titleMax),
+  body: z.string().min(1).max(COMMUNITY_LIMITS.postMax),
+}).strict();
+export const createReplyRequest = z.object({
+  idemKey: z.string().min(8),
+  body: z.string().min(1).max(COMMUNITY_LIMITS.replyMax),
+  /** A reply to a reply. One level only. */
+  parentId: id.optional(),
+}).strict();
+export const voteRequest = z.object({ value: communityVoteValue }).strict();
+export const reportRequest = z.object({ reason: z.enum(REPORT_REASONS), note: z.string().max(300).optional() }).strict();
+export const moderateRequest = z.object({
+  action: z.enum(['HIDE', 'UNHIDE', 'DISMISS']),
+  /** Required to hide: shown to the author. */
+  reason: z.string().min(3).max(200).optional(),
+}).strict().superRefine((v, ctx) => {
+  if (v.action === 'HIDE' && !v.reason) ctx.addIssue({ code: 'custom', path: ['reason'], message: 'Say why it is hidden' });
+});
+export const communityCheckRequest = z.object({ text: z.string().max(COMMUNITY_LIMITS.postMax + COMMUNITY_LIMITS.titleMax) }).strict();
+export const communityCheckResponse = z.object({
+  dangerSign: z.boolean(),
+  labels: z.array(z.string()),
+  /** Set when the text cannot be posted (phone number, email, link, ID). */
+  blocked: z.string().nullable(),
+});
+export const communityNoticeWire = z.object({
+  id,
+  kind: z.enum(['REPLY', 'STAFF_REPLY', 'HIDDEN']),
+  postId: id,
+  postTitle: z.string(),
+  text: z.string(),
+  read: z.boolean(),
+  at: iso,
+});
+export const communityNoticesWire = z.object({ unread: z.number().int().nonnegative(), items: z.array(communityNoticeWire) });
+/** One line per post or reply under review. */
+export const communityReportItemWire = z.object({
+  targetType: z.enum(['POST', 'REPLY']),
+  targetId: id,
+  postId: id,
+  postTitle: z.string(),
+  body: z.string(),
+  author: communityAuthorWire,
+  status: communityStatusWire,
+  hiddenReason: z.string().nullable(),
+  reportCount: z.number().int().positive(),
+  reasons: z.array(z.string()),
+  firstReportedAt: iso,
+});
+
 export const ROUTES = {
   'POST /auth/login': { request: loginRequest, response: loginResponse },
   'POST /auth/logout': { response: okResponse },
@@ -802,11 +926,45 @@ export const ROUTES = {
   'PUT /family/sharing': { request: familySharingWire, response: familyViewWire },
   'POST /family/reports': { request: familyReportRequest, response: familyReportResponse },
   'POST /family/help': { request: familyHelpRequest, response: familyHelpResponse },
+  'GET /community/me': { response: communityMeWire },
+  'GET /community/rooms': { response: z.array(communityRoomWire) },
+  'GET /community/posts': { response: communityPostPageWire },
+  'GET /community/posts/:id': { response: communityThreadWire },
+  'POST /community/posts': { request: createPostRequest, response: communityPostWire },
+  'DELETE /community/posts/:id': { response: okResponse },
+  'POST /community/posts/:id/replies': { request: createReplyRequest, response: communityReplyWire },
+  'DELETE /community/replies/:id': { response: okResponse },
+  'PUT /community/posts/:id/vote': { request: voteRequest, response: communityPostWire },
+  'PUT /community/replies/:id/vote': { request: voteRequest, response: communityReplyWire },
+  'POST /community/posts/:id/report': { request: reportRequest, response: okResponse },
+  'POST /community/replies/:id/report': { request: reportRequest, response: okResponse },
+  'POST /community/check': { request: communityCheckRequest, response: communityCheckResponse },
+  'GET /community/notices': { response: communityNoticesWire },
+  'POST /community/notices/read': { request: emptyBody, response: okResponse },
+  'GET /community/reports': { response: z.array(communityReportItemWire) },
+  'POST /community/posts/:id/moderate': { request: moderateRequest, response: okResponse },
+  'POST /community/replies/:id/moderate': { request: moderateRequest, response: okResponse },
   'GET /admin/audit': { response: z.array(auditEntryWire) },
   'POST /admin/demo/reset': { response: okResponse },
 } as const;
 
 export type RouteKey = keyof typeof ROUTES;
+export type CommunityAuthorWire = z.infer<typeof communityAuthorWire>;
+export type CommunityRoomWire = z.infer<typeof communityRoomWire>;
+export type CommunityPostWire = z.infer<typeof communityPostWire>;
+export type CommunityReplyWire = z.infer<typeof communityReplyWire>;
+export type CommunityPostPageWire = z.infer<typeof communityPostPageWire>;
+export type CommunityThreadWire = z.infer<typeof communityThreadWire>;
+export type CommunityMeWire = z.infer<typeof communityMeWire>;
+export type CommunityNoticeWire = z.infer<typeof communityNoticeWire>;
+export type CommunityNoticesWire = z.infer<typeof communityNoticesWire>;
+export type CommunityReportItemWire = z.infer<typeof communityReportItemWire>;
+export type CommunityCheckResponse = z.infer<typeof communityCheckResponse>;
+export type CreatePostRequest = z.infer<typeof createPostRequest>;
+export type CreateReplyRequest = z.infer<typeof createReplyRequest>;
+export type VoteRequest = z.infer<typeof voteRequest>;
+export type ReportRequest = z.infer<typeof reportRequest>;
+export type ModerateRequest = z.infer<typeof moderateRequest>;
 export type MotherWire = z.infer<typeof motherWire>;
 export type ReferralWire = z.infer<typeof referralWire>;
 export type ReferralPayloadWire = z.infer<typeof referralPayloadWire>;

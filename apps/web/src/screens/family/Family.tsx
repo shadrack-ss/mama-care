@@ -4,6 +4,7 @@ import { uuidv7 } from "uuidv7";
 import { api, type FamilyViewWire } from "../../api";
 import { AppBar } from "../../components/AppBar";
 import { Button } from "../../components/ui";
+import { Community } from "../../community/Community";
 import { RecordAccessCard } from "./RecordAccess";
 
 export interface FamilySession { role: "MOTHER" | "KIN"; viewerName: string }
@@ -99,7 +100,7 @@ export function FamilySignIn({ onSignedIn, onStaff }: { onSignedIn: (s: FamilySe
   );
 }
 
-type Screen = "home" | "visits" | "messages" | "referral" | "help" | "checkin" | "privacy" | "preview";
+type Screen = "home" | "visits" | "messages" | "community" | "referral" | "help" | "checkin" | "privacy" | "preview";
 const when = (iso: string, opts: Intl.DateTimeFormatOptions) => new Date(iso).toLocaleString("en-GB", opts);
 const hhmm = (iso: string) => when(iso, { hour: "2-digit", minute: "2-digit" });
 
@@ -110,6 +111,8 @@ export function FamilyApp({ session, onSignOut }: { session: FamilySession; onSi
   const q = useQuery({ queryKey: ["family"], queryFn: () => api.familyMe(), refetchInterval: 3000 });
   const v = q.data;
   const mother = session.role === "MOTHER";
+  const noticeQ = useQuery({ queryKey: ["community", "me"], queryFn: () => api.communityMe(), refetchInterval: 20_000, enabled: mother });
+  const unread = noticeQ.data?.unreadNotices ?? 0;
   if (!v) return <div className="fam-theme"><div className="app"><main className="main"><div className="fam-skeleton" aria-label="Loading"><i /><i /><i /></div></main></div></div>;
 
   const kin = v.kinName ?? "your next of kin";
@@ -119,6 +122,7 @@ export function FamilyApp({ session, onSignOut }: { session: FamilySession; onSi
       : { title: `Hello, ${session.viewerName}`, subtitle: `Information ${v.mother.name} has chosen to share with you`, brand: true },
     visits: { title: "My visits", subtitle: "Your clinic visits in plain words", back: "home" },
     messages: { title: mother ? "My messages" : "Messages", subtitle: mother ? "Updates and reminders from your care team" : `Updates ${v.mother.name} has shared`, brand: true },
+    community: { title: "Community", subtitle: mother ? "Ask, and hear from other mothers and nurses" : "What mothers share. You can read along.", brand: true },
     referral: { title: "My referral", subtitle: v.referral?.facility, back: "home" },
     help: { title: "Get help now", subtitle: "Go to the clinic at once if you have any of these", back: "home" },
     checkin: { title: "Daily check-in", subtitle: "After delivery · tell your care team how you are", brand: true },
@@ -127,8 +131,8 @@ export function FamilyApp({ session, onSignOut }: { session: FamilySession; onSi
   };
   const m = meta[screen];
   const tabs: [Screen, string, string][] = mother
-    ? [["home", "Home", "⌂"], ["messages", "Messages", "✉"], ["checkin", "Check-in", "✎"], ["privacy", "Privacy", "◎"]]
-    : [["home", "Home", "⌂"], ["messages", "Messages", "✉"]];
+    ? [["home", "Home", "⌂"], ["messages", "Messages", "✉"], ["community", "Community", "☺"], ["checkin", "Check-in", "✎"], ["privacy", "Privacy", "◎"]]
+    : [["home", "Home", "⌂"], ["messages", "Messages", "✉"], ["community", "Community", "☺"]];
   const tabOf = (s: Screen): Screen => (s === "visits" || s === "referral" || s === "help" ? "home" : s === "preview" ? "privacy" : s);
 
   return (
@@ -138,15 +142,16 @@ export function FamilyApp({ session, onSignOut }: { session: FamilySession; onSi
         {screen === "home" && (mother ? <MotherHome v={v} go={setScreen} /> : <KinHome v={v} go={setScreen} onSignOut={onSignOut} />)}
         {screen === "visits" && <Visits v={v} />}
         {screen === "messages" && <Messages v={v} />}
+        {screen === "community" && <Community />}
         {screen === "referral" && <MyReferral v={v} />}
         {screen === "help" && <Help v={v} kin={kin} />}
         {screen === "checkin" && <CheckIn v={v} onSent={() => void qc.invalidateQueries({ queryKey: ["family"] })} />}
         {screen === "privacy" && <Privacy v={v} kin={kin} onPreview={() => setScreen("preview")} onSignOut={onSignOut} />}
         {screen === "preview" && <KinCard v={v} />}
       </main>
-      <nav className="bottom-nav" aria-label="Main navigation">
+      <nav className="bottom-nav" aria-label="Main navigation" style={{ gridTemplateColumns: `repeat(${tabs.length}, 1fr)` }}>
         {tabs.map(([s, label, icon]) => (
-          <button key={s} className={tabOf(screen) === s ? "active" : ""} onClick={() => setScreen(s)}><span aria-hidden="true">{icon}</span>{label}</button>
+          <button key={s} className={tabOf(screen) === s ? "active" : ""} onClick={() => setScreen(s)}><span aria-hidden="true">{icon}</span>{label}{s === "community" && unread > 0 && <b className="fam-dot" aria-label={`${unread} new replies`}>{unread}</b>}</button>
         ))}
       </nav>
     </div></div>

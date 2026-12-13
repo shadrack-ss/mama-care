@@ -89,6 +89,31 @@ export function httpWireApi(baseUrl: string): WireApi {
     cancelReferral: (id, req) => post("POST /referrals/:id/cancel", `/referrals/${e(id)}/cancel`, req),
     amendReferral: (id, req) => call("PUT /referrals/:id", `/referrals/${e(id)}`, req),
     saveVisit: (motherId, req) => post("POST /mothers/:id/visits", `/mothers/${e(motherId)}/visits`, req),
+    communityMe: () => call("GET /community/me", "/community/me"),
+    communityRooms: () => call("GET /community/rooms", "/community/rooms"),
+    communityPosts: (q) => {
+      const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]).toString();
+      return call("GET /community/posts", `/community/posts${qs ? `?${qs}` : ""}`);
+    },
+    communityThread: (id) => call("GET /community/posts/:id", `/community/posts/${e(id)}`),
+    communityCreatePost: (req) => post("POST /community/posts", "/community/posts", req),
+    communityDeletePost: async (id) => { await call("DELETE /community/posts/:id", `/community/posts/${e(id)}`); },
+    communityReply: (postId, req) => post("POST /community/posts/:id/replies", `/community/posts/${e(postId)}/replies`, req),
+    communityDeleteReply: async (id) => { await call("DELETE /community/replies/:id", `/community/replies/${e(id)}`); },
+    communityVotePost: (id, value) => call("PUT /community/posts/:id/vote", `/community/posts/${e(id)}/vote`, { value }),
+    communityVoteReply: (id, value) => call("PUT /community/replies/:id/vote", `/community/replies/${e(id)}/vote`, { value }),
+    communityReport: async (type, id, req) => {
+      if (type === "POST") await post("POST /community/posts/:id/report", `/community/posts/${e(id)}/report`, req);
+      else await post("POST /community/replies/:id/report", `/community/replies/${e(id)}/report`, req);
+    },
+    communityCheck: (text) => post("POST /community/check", "/community/check", { text }),
+    communityNotices: () => call("GET /community/notices", "/community/notices"),
+    communityReadNotices: async () => { await post("POST /community/notices/read", "/community/notices/read", {}); },
+    communityReports: () => call("GET /community/reports", "/community/reports"),
+    communityModerate: async (type, id, req) => {
+      if (type === "POST") await post("POST /community/posts/:id/moderate", `/community/posts/${e(id)}/moderate`, req);
+      else await post("POST /community/replies/:id/moderate", `/community/replies/${e(id)}/moderate`, req);
+    },
     messageRecipients: (motherId) => call("GET /mothers/:id/recipients", `/mothers/${e(motherId)}/recipients`),
     sendMessage: (motherId, req) => post("POST /mothers/:id/messages", `/mothers/${e(motherId)}/messages`, req),
     listMessages: (motherId) => call("GET /mothers/:id/messages", `/mothers/${e(motherId)}/messages`),

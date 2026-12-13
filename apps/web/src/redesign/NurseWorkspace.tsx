@@ -11,6 +11,7 @@ import { Icon, type IconName } from "./Icon";
 import { DeskDashboard, IncomingAlarm, IncomingReferral } from "./HospitalDesk";
 import { DeliveryForm, FlagReview, ReferralsList, SyncCentre } from "./NurseScreens";
 import { ReferForm } from "./ReferForm";
+import { Community } from "../community/Community";
 import { MessageComposer } from "./MessageComposer";
 import { OtherFacility, SharedRecordView } from "./OtherFacility";
 import { ReferralStatus } from "./ReferralStatus";
@@ -33,6 +34,7 @@ type Page =
   | { name: "incoming"; referralId: string }
   | { name: "sync" }
   | { name: "other" }
+  | { name: "community" }
   | { name: "shared"; id: string };
 type StatusFilter = "all" | "due" | "overdue" | "flagged" | "high";
 type Tab = "overview" | "visits" | "referrals" | "messages";
@@ -128,13 +130,14 @@ export function NurseWorkspace({ session, membership, mothers, referrals, pendin
     { label: "Mothers", icon: "users", page: { name: "mothers" }, active: ["mothers", "mother", "visit", "refer", "delivery", "flag"].includes(page.name) },
     { label: "Register mother", icon: "plus", page: { name: "register" }, active: page.name === "register" },
     { label: "Referrals", icon: "arrows", page: { name: "referrals" }, active: page.name === "referrals" || page.name === "tracker", count: activeRefs.length || undefined },
+    { label: "Community", icon: "users", page: { name: "community" }, active: page.name === "community" },
     { label: "Other facility", icon: "search", page: { name: "other" }, active: page.name === "other" || page.name === "shared" },
     { label: "Sync centre", icon: "sync", page: { name: "sync" }, active: page.name === "sync", count: pending.length || undefined },
   ];
 
   const title = ({
     dashboard: "Dashboard", desk: "Incoming referrals", incoming: "Incoming referral", mothers: "Mothers", mother: mother?.name ?? "Mother", visit: "Record ANC visit", refer: "Refer to hospital",
-    delivery: "Delivery record", flag: "Flag", register: "Register a mother", referrals: "Referrals", tracker: "Referral status", sync: "Sync centre", other: "Records from another facility", shared: "Shared record",
+    delivery: "Delivery record", flag: "Flag", register: "Register a mother", referrals: "Referrals", tracker: "Referral status", sync: "Sync centre", other: "Records from another facility", shared: "Shared record", community: "Community",
   } as const)[page.name];
   const hour = new Date().getHours();
   const greeting = `${hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening"}, ${session.user.name.replace(/^(Dr|Sr)\.\s*/, desk ? "Dr. " : "").split(" ").slice(0, desk ? 2 : 1).join(" ")}`;
@@ -261,6 +264,7 @@ export function NurseWorkspace({ session, membership, mothers, referrals, pendin
                 : <Legacy onBack={() => go({ name: "referrals" })} backLabel="Referrals"><p className="rd-muted">Referral not found.</p></Legacy>
             );
           })()}
+          {page.name === "community" && <Community staff />}
           {page.name === "other" && <OtherFacility facilityId={facilityId} onOpen={(id) => go({ name: "shared", id })} />}
           {page.name === "shared" && <SharedRecordView motherId={page.id} onBack={() => go({ name: "other" })} />}
           {page.name === "sync" && (

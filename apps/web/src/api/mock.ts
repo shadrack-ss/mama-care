@@ -3,6 +3,10 @@ import type {
   AccessWire, MotherSummaryWire, FlagDetailWire, TimelineEntryWire, AdminUserWire, AuditEntryWire, ChainWire, DuplicateCandidateWire, MessageWire, MotherWire, ReferralWire, SessionWire } from "@mama-care/shared";
 import { pregnancySmsSchedule, smsMessages } from "../data";
 import { seedNumber, uid } from "./ids";
+import {
+  cCheck, cCreatePost, cMe, cModerate, cNotices, cPosts, cReadNotices, cRemove, cReply, cReport, cReports, cRooms, cThread, cVote, seedCommunity, staffDisplayName,
+  type MemCommunity, type Who,
+} from "./mockCommunity";
 import { ladderAt } from "./ladder";
 import { ancContactHistory, facilities, mothers as seedMothers } from "./seed";
 import { NetworkError } from "./types";
@@ -44,6 +48,7 @@ interface StoredReferral {
   acknowledgedAt?: number; acknowledgedBy?: string; closedReason?: string; closedState?: ReferralWire["state"];
 }
 interface Db {
+  community?: MemCommunity;
   mothers: MotherWire[]; referrals: StoredReferral[]; messages?: MessageWire[];
   users?: AdminUserWire[]; chains?: Record<string, ChainWire>; audit?: AuditEntryWire[];
   flags?: StoredFlag[]; events?: (TimelineEntryWire & { motherId: string })[];
@@ -159,6 +164,22 @@ const chainOf = (db: Db, facilityId: string, type: ChainWire["type"]) => db.chai
 let currentUser = "System";
 /** The signed-in mother or next of kin (separate from the staff session). */
 let familySession: { role: "MOTHER" | "KIN"; motherId: string; viewerName: string } | null = null;
+/** Which of the two sign-ins is the current one, like the token the real server would receive. */
+let signedLast: "staff" | "family" = "staff";
+/** The community's view of whoever is signed in: a mother or next of kin, or staff with their server-side role. */
+function whoAmI(): Who {
+  if (familySession && (!mockSession || signedLast === "family")) {
+    const f = familySession;
+    return { kind: f.role, key: `M:${f.motherId}`, motherId: f.motherId, name: f.viewerName, facility: null, userId: null };
+  }
+  const s = mockSession ?? fail401();
+  const kind = s.memberships.some((m) => m.role === "CLINICAL") ? "CLINICAL" : s.memberships.some((m) => m.role === "NURSING") ? "NURSING" : "ADMIN";
+  const at = s.memberships.find((m) => m.role === kind) ?? s.memberships[0]!;
+  return { kind, key: `U:${s.user.id}`, motherId: null, name: staffDisplayName(kind, s.user.name), facility: at.facilityName, userId: s.user.id };
+}
+function fail401(): never { throw new Error("Sign in again"); }
+/** The community store, seeded the first time it is opened. */
+function comm(db: Db): MemCommunity { return (db.community ??= seedCommunity(clock())); }
 const digits = (p: string) => p.replace(/\D/g, "");
 /** Demo rule: a next of kin's phone is the mother's number with 700 changed to 780. */
 const kinPhone = (m: MotherWire) => (m.phone ? digits(m.phone).replace("700", "780") : null);
@@ -329,7 +350,7 @@ export const mockWireApi: WireApi = {
       if (passphrase !== inv.pass) throw new Error("Staff ID or passphrase not recognised");
       currentUser = inv.session.user.name;
       currentFacility = inv.session.memberships[0]!.facilityId;
-      mockSession = inv.session;
+      mockSession = inv.session; signedLast = "staff";
       return { accessToken: `mock.${inv.session.user.staffId}.${clock()}`, session: inv.session, ...(inv.temp ? { mustChangePassphrase: true } : {}) } satisfies LoginResponse;
     }
     const staffId = ACCOUNTS[identifier.toUpperCase()] ? identifier.toUpperCase() : PHONES[identifier.replace(/\s/g, "")];
@@ -339,7 +360,7 @@ export const mockWireApi: WireApi = {
     currentFacility = session.memberships[0]!.facilityId;
     const db = load(); log(db, "Signed in", session.user.staffId); save(db);
     const out: SessionWire = session;
-    mockSession = out;
+    mockSession = out; signedLast = "staff";
     return { accessToken: `mock.${session.user.staffId}.${clock()}`, session: out } satisfies LoginResponse;
   },
   async listMothers() { await wait(); const db = load(); return db.mothers.map((m) => motherView(db, m)); },
@@ -467,6 +488,22 @@ export const mockWireApi: WireApi = {
     save(db);
     return motherView(db, m);
   },
+  async communityMe() { await wait(); return cMe(comm(load()), whoAmI()); },
+  async communityRooms() { await wait(); whoAmI(); return cRooms(comm(load())); },
+  async communityPosts(q) { await wait(); const db = load(); const r = cPosts(comm(db), whoAmI(), q); save(db); return r; },
+  async communityThread(id) { await wait(); return cThread(comm(load()), whoAmI(), id); },
+  async communityCreatePost(req) { await wait(); const db = load(); const r = cCreatePost(comm(db), whoAmI(), req, clock()); save(db); return r; },
+  async communityDeletePost(id) { await wait(); const db = load(); cRemove(comm(db), whoAmI(), "POST", id); save(db); },
+  async communityReply(postId, req) { await wait(); const db = load(); const r = cReply(comm(db), whoAmI(), postId, req, clock()); save(db); return r; },
+  async communityDeleteReply(id) { await wait(); const db = load(); cRemove(comm(db), whoAmI(), "REPLY", id); save(db); },
+  async communityVotePost(id, value) { await wait(); const db = load(); const r = cVote(comm(db), whoAmI(), "POST", id, value); save(db); return r; },
+  async communityVoteReply(id, value) { await wait(); const db = load(); const r = cVote(comm(db), whoAmI(), "REPLY", id, value); save(db); return r; },
+  async communityReport(type, id, req) { await wait(); const db = load(); cReport(comm(db), whoAmI(), type, id, req); save(db); },
+  async communityCheck(text) { await wait(); return cCheck(text); },
+  async communityNotices() { await wait(); return cNotices(comm(load()), whoAmI()); },
+  async communityReadNotices() { await wait(); const db = load(); cReadNotices(comm(db), whoAmI()); save(db); },
+  async communityReports() { await wait(); return cReports(comm(load()), whoAmI()); },
+  async communityModerate(type, id, req) { await wait(); const db = load(); const w = whoAmI(); cModerate(comm(db), w, type, id, req, clock()); log(db, `Community ${req.action.toLowerCase()}`, id); save(db); },
   async messageRecipients(motherId) {
     await wait();
     const m = load().mothers.find((x) => x.id === motherId);
@@ -625,6 +662,7 @@ export const mockWireApi: WireApi = {
     const mother = db.mothers.find((m) => m.phone && digits(m.phone) === d);
     const kin = db.mothers.find((m) => kinPhone(m) === d);
     const m = mother ?? kin!;
+    signedLast = "family";
     familySession = mother
       // Seed names mix orders ("Nakato Harriet" is surname first); the demo mother greets as Harriet. A real record stores the given name.
       ? { role: "MOTHER", motherId: m.id, viewerName: m.name.split(" ")[seedNumber(m.id) === 13 ? 1 : 0]! }

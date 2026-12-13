@@ -469,6 +469,21 @@ The console is the same app at the admin role, responsive from phone to desktop 
 | AUD-7 | **Data residency decision** recorded: Neon, Render and Vercel in Frankfurt are acceptable for synthetic data only. Real data needs a Uganda-appropriate decision (D7). | P0 | Decision pending |
 | AUD-8 | **Break-glass** access for emergencies, with a reason and an alert to the in-charge. | P2 | To build |
 
+### Module P — Community (COM)
+
+A forum inside the app where a mother asks and other mothers, nurses and doctors reply (`docs/community.md`).
+
+| ID | Requirement | Pri | Status |
+|---|---|---|---|
+| COM-1 | A mother **asks, replies, votes and reports**; nurses and doctors reply with a badge the server derives from their role; next of kin read only. | P1 | Built (contract v2.9) |
+| COM-2 | **Anonymous by default:** a random handle, never her name, phone, facility or ID; no response carries who she is. Posts cannot carry phones, emails, links or IDs. | P0 | Built (tested by scanning every response) |
+| COM-3 | **Rooms**, including a room **hosted by nurses and doctors** whose answers come first. | P1 | Built (5 rooms) |
+| COM-4 | **Search**, sort (newest, most helpful, not answered yet) and a room filter. | P1 | Built |
+| COM-5 | **Danger-sign banner** on a draft or post that mentions an emergency sign; informs, never blocks. Wording provisional. | P0 | Built |
+| COM-6 | **Reports and moderation:** one report per person, three fold it, staff hide with a reason (author told in-app) or keep it; audited with ids only. | P0 | Built |
+| COM-7 | **In-app reply notices** to the mother; never SMS or push, never the reply's words. | P1 | Built |
+| COM-8 | Languages (Luganda, Runyankole), photos, following a topic, push for replies, editing a post, a block list, an administrator policy screen for the limits. | P2 | To build |
+
 ---
 
 ## 8. State machines and timing rules

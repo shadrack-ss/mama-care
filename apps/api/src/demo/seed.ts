@@ -40,6 +40,8 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ facilities: numb
   const now = new Date();
   // Wipe in dependency order so the seed is a one-click reset.
   await prisma.$transaction([
+    prisma.communityNotice.deleteMany(), prisma.communityReport.deleteMany(), prisma.communityVote.deleteMany(), prisma.communityReply.deleteMany(),
+    prisma.communityPost.deleteMany(), prisma.communityProfile.deleteMany(), // the five rooms stay: they are product, not demo data
     prisma.familyCode.deleteMany(), prisma.familySharing.deleteMany(), prisma.selfReport.deleteMany(),
     prisma.notification.deleteMany(), prisma.escalationStep.deleteMany(), prisma.referralPayload.deleteMany(),
     prisma.referral.deleteMany(), prisma.newborn.deleteMany(), prisma.delivery.deleteMany(),
@@ -229,5 +231,65 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ facilities: numb
       await risk.reevaluate(tx, episodeId, now);
     }, { timeout: 300_000, maxWait: 60_000 }); // remote databases (Neon, far away) can need minutes per mother
   }
+  await seedCommunity(prisma, { prossy, okello, nakNurse });
   return { facilities: FACILITIES.length, users, mothers: names.length };
+}
+
+/**
+ * Invented posts under invented handles (7xxx; real mothers get 1xxx-6xxx), so the community is not empty on stage.
+ * Nobody here is a real person and nothing is medical advice (CLAUDE.md rule 1).
+ */
+async function seedCommunity(prisma: PrismaClient, staff: { prossy: string; okello: string; nakNurse: string }) {
+  const rooms = Object.fromEntries((await prisma.communityRoom.findMany()).map((r) => [r.slug, r.id]));
+  if (!rooms['pregnancy']) return; // migration not applied yet
+  const ago = (h: number) => new Date(Date.now() - h * 3_600_000);
+  type A = { kind: string; name: string; facility?: string; userId?: string };
+  const mum = (n: number): A => ({ kind: 'MOTHER', name: `Mama-${7000 + n}` });
+  const nurse: A = { kind: 'NURSING', name: 'Nurse Prossy', facility: 'Kamwokya HC III', userId: staff.prossy };
+  const nurse2: A = { kind: 'NURSING', name: 'Nurse Namatovu', facility: 'Nakasero HC IV', userId: staff.nakNurse };
+  const doctor: A = { kind: 'CLINICAL', name: 'Dr. Okello', facility: 'Nakasero HC IV', userId: staff.okello };
+  const who = (a: A) => ({ authorKind: a.kind, authorName: a.name, authorFacility: a.facility ?? null, authorUserId: a.userId ?? null });
+  let n = 0;
+  const post = async (room: string, a: A, title: string, body: string, hoursAgo: number, extra: { score?: number; danger?: boolean } = {}) => {
+    const id = uuidv7();
+    await prisma.communityPost.create({ data: { id, roomId: rooms[room]!, title, body, ...who(a), idemKey: `seed-post-${++n}`, createdAt: ago(hoursAgo), score: extra.score ?? 0, dangerSign: !!extra.danger } });
+    return id;
+  };
+  const reply = async (postId: string, a: A, body: string, hoursAgo: number, opts: { score?: number; parentId?: string; status?: string; hiddenReason?: string } = {}) => {
+    const id = uuidv7();
+    await prisma.communityReply.create({ data: { id, postId, parentId: opts.parentId ?? null, body, ...who(a), idemKey: `seed-reply-${++n}`, createdAt: ago(hoursAgo), score: opts.score ?? 0, status: opts.status ?? 'VISIBLE', hiddenReason: opts.hiddenReason ?? null } });
+    const staffAnswer = a.kind === 'NURSING' || a.kind === 'CLINICAL';
+    await prisma.communityPost.update({ where: { id: postId }, data: { replyCount: { increment: 1 }, ...(staffAnswer ? { answeredByStaff: true } : {}) } });
+    return id;
+  };
+
+  const p1 = await post('nutrition', mum(1), 'What can I eat to raise my iron?', 'My last clinic visit said I should eat more iron. I do not like liver. What else do other mothers eat that helps? I am about 20 weeks.', 30, { score: 14 });
+  const r1 = await reply(p1, mum(2), 'Dark green leaves (nakati, dodo), beans and groundnuts every day helped me. I add a little lemon juice so the body takes the iron better.', 28, { score: 9 });
+  await reply(p1, mum(3), 'Small fish like mukene, cooked well, are cheap and good. I eat them with posho.', 26, { score: 6 });
+  await reply(p1, nurse, 'Good question. Beans, green leaves, groundnuts and small fish all help. Take your iron tablets with something sour and not with tea. If tablets upset your stomach, tell us at your next visit, there are other ways to take them.', 22, { score: 18 });
+  await reply(p1, mum(1), 'Thank you all, I will try the mukene this week.', 20, { parentId: r1, score: 2 });
+
+  const p2 = await post('pregnancy', mum(4), 'Feeling tired all the time in the second trimester', 'I thought the tiredness would go after the first months but I still fall asleep in the afternoon. Is this normal for others?', 52, { score: 8 });
+  await reply(p2, mum(5), 'Same for me until about week 24. Short rests helped, and sleeping on my left side.', 50, { score: 5 });
+  await reply(p2, nurse2, 'Tiredness is very common. Rest when you can, eat regular meals and drink water. If you also feel dizzy, short of breath or look pale, please come to the clinic so we can check your blood.', 47, { score: 11 });
+
+  const p3 = await post('ask-a-nurse', mum(6), 'How many antenatal visits should I attend?', 'I am at 16 weeks and I have been to two visits. Someone told me I only need to come when I feel sick. Is that right?', 40, { score: 12 });
+  await reply(p3, nurse, 'No, please keep coming even when you feel well. Many problems have no signs at first. Your nurse will give you your next date. Mama Care will remind you before each visit.', 38, { score: 21 });
+  await reply(p3, mum(7), 'I came to every visit and it caught my low blood early. Worth it!', 36, { score: 7 });
+
+  await post('ask-a-nurse', mum(8), 'Baby not moving as usual since this morning', 'I am 32 weeks. The baby moved a lot yesterday but today I have hardly felt anything. Should I wait until tomorrow?', 3, { score: 1, danger: true });
+
+  const p5 = await post('postnatal', mum(9), 'Breastfeeding in the first week: tips?', 'My baby is five days old and feeding hurts a little. How did you get through the first week?', 70, { score: 10 });
+  await reply(p5, mum(10), 'Check the baby is taking a big mouthful, not just the tip. It hurt less after day 7.', 66, { score: 6 });
+  await reply(p5, doctor, 'Pain in the first days is common but should settle. A good latch matters most, and any nurse at your clinic can watch a feed and show you. Please come if the skin cracks or bleeds, or you have a fever.', 60, { score: 15 });
+
+  await post('clinic', mum(11), 'What should I bring on my first antenatal visit?', 'I am registering next week at the health centre. What do I need to carry?', 90, { score: 5 });
+  const p7 = await post('clinic', mum(12), 'Does Mama Care send reminders to my husband too?', 'I would like my husband to remember the dates but I do not want him to see everything.', 110, { score: 9 });
+  await reply(p7, nurse, 'Yes, if you agree. In your Mama Care app you choose what he sees: visit reminders, referral updates, or nothing. You can change it at any time.', 100, { score: 13 });
+
+  // One post already reported by three mothers, so the moderator's queue is not empty on stage.
+  const p8 = await post('pregnancy', mum(13), 'Herbal mix that fixes everything', 'Boil these leaves and drink three cups a day, no need for clinic or tablets. Message me on this number for the bottle.', 6, { score: -4 });
+  for (const [i, reason] of (['SPAM', 'MEDICAL_ADVICE', 'SPAM'] as const).entries())
+    await prisma.communityReport.create({ data: { id: uuidv7(), targetType: 'POST', targetId: p8, reporterKey: `M:seed-reporter-${i}`, reason, createdAt: ago(5 - i) } });
+  await prisma.communityPost.update({ where: { id: p8 }, data: { status: 'COLLAPSED' } });
 }

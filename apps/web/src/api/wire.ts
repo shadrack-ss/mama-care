@@ -1,4 +1,5 @@
 import type {
+  CommunityMeWire, CommunityNoticesWire, CommunityPostPageWire, CommunityPostWire, CommunityReplyWire, CommunityReportItemWire, CommunityRoomWire, CommunityThreadWire, CommunityCheckResponse, CreatePostRequest, CreateReplyRequest, ModerateRequest, ReportRequest,
   MessageRecipientWire, SendMessageRequest, AccessEmergencyRequest, AccessGrantRequest, AccessListItemWire, AccessRequestRequest, AccessRequestResponse, AccessWire, FamilyAccessResponse, MotherSummaryWire, SharedRecordWire,
   InviteUserResponse, ResetPassphraseResponse, FamilyDemoAccountWire, FamilyHelpResponse, FamilyReportRequest, FamilyReportResponse, FamilySharingWire, FamilyVerifyResponse, FamilyViewWire,
   AdminDashboardWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest,
@@ -31,6 +32,23 @@ export interface WireApi {
   close(id: string, req: CloseRequest): Promise<ReferralWire>;
   saveVisit(motherId: string, req: RecordContactRequest): Promise<MotherWire>;
   listMessages(motherId: string): Promise<MessageWire[]>;
+  communityMe(): Promise<CommunityMeWire>;
+  communityRooms(): Promise<CommunityRoomWire[]>;
+  communityPosts(q: { room?: string; q?: string; sort?: "new" | "top" | "unanswered"; cursor?: string }): Promise<CommunityPostPageWire>;
+  communityThread(id: string): Promise<CommunityThreadWire>;
+  communityCreatePost(req: CreatePostRequest): Promise<CommunityPostWire>;
+  communityDeletePost(id: string): Promise<void>;
+  communityReply(postId: string, req: CreateReplyRequest): Promise<CommunityReplyWire>;
+  communityDeleteReply(id: string): Promise<void>;
+  communityVotePost(id: string, value: -1 | 0 | 1): Promise<CommunityPostWire>;
+  communityVoteReply(id: string, value: -1 | 0 | 1): Promise<CommunityReplyWire>;
+  communityReport(type: "POST" | "REPLY", id: string, req: ReportRequest): Promise<void>;
+  communityCheck(text: string): Promise<CommunityCheckResponse>;
+  communityNotices(): Promise<CommunityNoticesWire>;
+  communityReadNotices(): Promise<void>;
+  /** Staff only. */
+  communityReports(): Promise<CommunityReportItemWire[]>;
+  communityModerate(type: "POST" | "REPLY", id: string, req: ModerateRequest): Promise<void>;
   messageRecipients(motherId: string): Promise<MessageRecipientWire[]>;
   sendMessage(motherId: string, req: SendMessageRequest): Promise<MessageWire>;
   resetDemo(): Promise<{ ok: true }>;
@@ -129,6 +147,13 @@ export function adaptApi(w: WireApi): Api {
     close: async (id, req) => referralFromWire(await w.close(id, req)),
     saveVisit: async (motherId, req) => motherFromWire(await w.saveVisit(motherId, req)),
     listMessages: (motherId) => w.listMessages(motherId),
+    communityMe: () => w.communityMe(), communityRooms: () => w.communityRooms(), communityPosts: (q) => w.communityPosts(q),
+    communityThread: (id) => w.communityThread(id), communityCreatePost: (r) => w.communityCreatePost(r), communityDeletePost: (id) => w.communityDeletePost(id),
+    communityReply: (id, r) => w.communityReply(id, r), communityDeleteReply: (id) => w.communityDeleteReply(id),
+    communityVotePost: (id, v) => w.communityVotePost(id, v), communityVoteReply: (id, v) => w.communityVoteReply(id, v),
+    communityReport: (t, id, r) => w.communityReport(t, id, r), communityCheck: (text) => w.communityCheck(text),
+    communityNotices: () => w.communityNotices(), communityReadNotices: () => w.communityReadNotices(),
+    communityReports: () => w.communityReports(), communityModerate: (t, id, r) => w.communityModerate(t, id, r),
     messageRecipients: (motherId) => w.messageRecipients(motherId),
     sendMessage: (motherId, req) => w.sendMessage(motherId, req),
     resetDemo: async () => { await w.resetDemo(); },

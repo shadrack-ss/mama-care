@@ -1,4 +1,5 @@
 import type {
+  CommunityMeWire, CommunityNoticesWire, CommunityPostPageWire, CommunityPostWire, CommunityReplyWire, CommunityReportItemWire, CommunityRoomWire, CommunityThreadWire, CommunityCheckResponse, CreatePostRequest, CreateReplyRequest, ModerateRequest, ReportRequest,
   MessageRecipientWire, SendMessageRequest, AccessEmergencyRequest, AccessGrantRequest, AccessListItemWire, AccessRequestRequest, AccessRequestResponse, AccessWire, FamilyAccessResponse, MotherSummaryWire, SharedRecordWire,
   InviteUserResponse, ResetPassphraseResponse, FamilyDemoAccountWire, FamilyHelpResponse, FamilyReportRequest, FamilyReportResponse, FamilySharingWire, FamilyVerifyResponse, FamilyViewWire,
   AdminDashboardWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest,
@@ -79,6 +80,23 @@ export interface Api {
   /** Observations only; the server computes the flags. */
   saveVisit(motherId: string, req: RecordContactRequest): Promise<MotherDto>;
   listMessages(motherId: string): Promise<MessageDto[]>;
+  communityMe(): Promise<CommunityMeWire>;
+  communityRooms(): Promise<CommunityRoomWire[]>;
+  communityPosts(q: { room?: string; q?: string; sort?: "new" | "top" | "unanswered"; cursor?: string }): Promise<CommunityPostPageWire>;
+  communityThread(id: string): Promise<CommunityThreadWire>;
+  communityCreatePost(req: CreatePostRequest): Promise<CommunityPostWire>;
+  communityDeletePost(id: string): Promise<void>;
+  communityReply(postId: string, req: CreateReplyRequest): Promise<CommunityReplyWire>;
+  communityDeleteReply(id: string): Promise<void>;
+  communityVotePost(id: string, value: -1 | 0 | 1): Promise<CommunityPostWire>;
+  communityVoteReply(id: string, value: -1 | 0 | 1): Promise<CommunityReplyWire>;
+  communityReport(type: "POST" | "REPLY", id: string, req: ReportRequest): Promise<void>;
+  communityCheck(text: string): Promise<CommunityCheckResponse>;
+  communityNotices(): Promise<CommunityNoticesWire>;
+  communityReadNotices(): Promise<void>;
+  /** Staff only. */
+  communityReports(): Promise<CommunityReportItemWire[]>;
+  communityModerate(type: "POST" | "REPLY", id: string, req: ModerateRequest): Promise<void>;
   /** Who can be texted about this mother, and whether they agreed to SMS. */
   messageRecipients(motherId: string): Promise<MessageRecipientWire[]>;
   /** A nurse or doctor texts the mother or a next of kin. Nothing clinical is accepted. */

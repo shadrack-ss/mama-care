@@ -1078,3 +1078,197 @@ test('contract: clinic texts to the mother and next of kin, visit reminders, and
   assert.ok(quiet.length >= 1 && quiet.every((x) => x.deliveryStatus === 'SUPPRESSED' && /chose not to share/.test(x.suppressedReason)), 'she stopped sharing: no text goes to kin');
   await prisma.familySharing.update({ where: { motherId: harriet.id }, data: { referral: true, reminders: true } });
 });
+
+test('contract: community, mothers and clinicians ask and reply without identity, with votes, reports and moderation (COM-1)', async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const seen = []; // every body any caller got: none may carry who a mother is
+  const api = async (method, route, token, body, expect) => {
+    const r = await call(method, route, token, body);
+    if (r.body !== undefined) seen.push(JSON.stringify(r.body));
+    if (expect !== undefined) assert.equal(r.status, expect, `${method} ${route} -> ${r.status} ${JSON.stringify(r.body)}`);
+    return r;
+  };
+  const okc = (route, kind, body) => assertContract(route, kind, body);
+  const famIn = async (phone) => {
+    const rc = await call('POST', '/family/request-code', undefined, { phone });
+    const v = await call('POST', '/family/verify', undefined, { phone, code: rc.body.demoCode });
+    assert.equal(v.status, 200, JSON.stringify(v.body));
+    return v.body;
+  };
+  const A = await famIn('+256770001004'); // mothers 4, 5, 6 and 8 have phones in the seed
+  const B = await famIn('+256770001005');
+  const C = await famIn('+256770001006');
+  const D = await famIn('+256770001007');
+  const KIN = await famIn('+256780001008'); // mother 4's next of kin
+  assert.equal(KIN.role, 'KIN');
+  const nurse = (await login('KAM-001')).accessToken;
+  const doctor = (await login('NAK-001')).accessToken;
+  const admin = (await login('ADM-001')).accessToken;
+
+  // Sign-in is required.
+  assert.equal((await call('GET', '/community/rooms')).status, 401);
+
+  // Her public name is random, stable, and not hers.
+  const meA = await api('GET', '/community/me', A.accessToken, undefined, 200);
+  okc('GET /community/me', 'response', meA.body);
+  assert.match(meA.body.handle, /^Mama-\d{4}$/);
+  assert.ok(meA.body.canPost && !meA.body.canModerate);
+  assert.equal((await api('GET', '/community/me', A.accessToken)).body.handle, meA.body.handle, 'the handle is stable');
+  const meK = await api('GET', '/community/me', KIN.accessToken, undefined, 200);
+  assert.ok(!meK.body.canPost && meK.body.handle === null, 'next of kin read, never write');
+  const meN = await api('GET', '/community/me', nurse, undefined, 200);
+  assert.ok(meN.body.canPost && meN.body.canModerate && meN.body.kind === 'NURSING');
+  assert.ok(!(await api('GET', '/community/me', admin)).body.canPost, 'an administrator moderates, and does not wear the clinician badge');
+
+  // Rooms: five, one hosted by nurses.
+  const rooms = await api('GET', '/community/rooms', A.accessToken, undefined, 200);
+  okc('GET /community/rooms', 'response', rooms.body);
+  assert.equal(rooms.body.length, 5);
+  const room = (slug) => rooms.body.find((r) => r.slug === slug);
+  assert.equal(room('ask-a-nurse').hostRole, 'NURSING');
+  assert.ok(rooms.body.every((r) => r.postCount >= 0) && room('nutrition').postCount >= 1);
+
+  // The seeded, invented conversation is there; the hidden-from-nobody collapsed spam is folded.
+  const list = await api('GET', '/community/posts', A.accessToken, undefined, 200);
+  okc('GET /community/posts', 'response', list.body);
+  assert.ok(list.body.items.length >= 8);
+  assert.ok(list.body.items.some((p) => p.status === 'COLLAPSED'));
+  assert.ok(list.body.items.every((p) => p.reportCount === undefined), 'report counts are for staff only');
+
+  // Draft check: danger signs inform, contact details block.
+  const warn = await api('POST', '/community/check', A.accessToken, { text: 'I am bleeding heavily and my vision is blurred' }, 200);
+  okc('POST /community/check', 'response', warn.body);
+  assert.ok(warn.body.dangerSign && warn.body.labels.length === 2 && warn.body.blocked === null);
+  assert.ok((await api('POST', '/community/check', A.accessToken, { text: 'call 0700 111 222' })).body.blocked);
+
+  // Posting.
+  const idem = uuidv7();
+  const bad = await api('POST', '/community/posts', A.accessToken, { idemKey: idem, roomId: room('pregnancy').id, title: 'Need help', body: 'Please call me on 0700 123 456' });
+  assert.equal(bad.status, 422);
+  assert.ok(!(await api('GET', '/community/posts?q=Need%20help', A.accessToken)).body.items.length, 'the blocked post was not saved');
+  const req = { idemKey: idem, roomId: room('pregnancy').id, title: 'Heavy bleeding at 30 weeks, what do I do?', body: 'I have been bleeding heavily since last night and I feel dizzy.' };
+  okc('POST /community/posts', 'request', req);
+  const made = await api('POST', '/community/posts', A.accessToken, req, 200);
+  okc('POST /community/posts', 'response', made.body);
+  const post = made.body;
+  assert.ok(post.dangerSign && post.mine && post.author.name === meA.body.handle && post.author.kind === 'MOTHER' && post.author.verified === false);
+  assert.equal((await api('POST', '/community/posts', A.accessToken, req, 200)).body.id, post.id, 'the same request never posts twice');
+  assert.equal((await api('POST', '/community/posts', B.accessToken, req)).status, 409, 'a request id belongs to its author');
+  assert.equal((await api('POST', '/community/posts', KIN.accessToken, req)).status, 403, 'next of kin cannot write');
+  assert.equal((await api('POST', '/community/posts', admin, { ...req, idemKey: uuidv7() })).status, 403);
+  assert.equal((await api('POST', '/community/posts', A.accessToken, { ...req, idemKey: uuidv7(), authorKind: 'CLINICAL' })).status, 400, 'a client cannot name its own badge');
+  assert.equal((await api('GET', `/community/posts/${post.id}`, KIN.accessToken)).status, 200, 'next of kin can read');
+
+  // Replies: a nurse's badge comes from the server; mothers' notices are in-app and say nothing medical.
+  const rn = await api('POST', `/community/posts/${post.id}/replies`, nurse, { idemKey: uuidv7(), body: 'Please go to your nearest clinic now. This cannot wait for replies here.' }, 200);
+  okc('POST /community/posts/:id/replies', 'response', rn.body);
+  assert.deepEqual([rn.body.author.kind, rn.body.author.name, rn.body.author.verified], ['NURSING', 'Nurse Prossy', true]);
+  assert.equal(rn.body.author.facilityName, 'Kamwokya HC III');
+  const rd = await api('POST', `/community/posts/${post.id}/replies`, doctor, { idemKey: uuidv7(), body: 'I agree with the nurse. Please do not wait.' }, 200);
+  assert.deepEqual([rd.body.author.kind, rd.body.author.name], ['CLINICAL', 'Dr. Okello']);
+  const rb = await api('POST', `/community/posts/${post.id}/replies`, B.accessToken, { idemKey: uuidv7(), body: 'Praying for you, go now.' }, 200);
+  assert.ok(rb.body.author.name !== meA.body.handle && /^Mama-\d{4}$/.test(rb.body.author.name) && !rb.body.author.verified);
+  const nested = await api('POST', `/community/posts/${post.id}/replies`, C.accessToken, { idemKey: uuidv7(), body: 'Same happened to me, they helped.', parentId: rb.body.id }, 200);
+  assert.equal(nested.body.parentId, rb.body.id);
+  assert.equal((await api('POST', `/community/posts/${post.id}/replies`, C.accessToken, { idemKey: uuidv7(), body: 'too deep', parentId: nested.body.id })).status, 422, 'one level deep');
+  assert.equal((await api('POST', `/community/posts/${post.id}/replies`, A.accessToken, { idemKey: uuidv7(), body: 'email me a@b.co' })).status, 422);
+  const th = await api('GET', `/community/posts/${post.id}`, A.accessToken, undefined, 200);
+  okc('GET /community/posts/:id', 'response', th.body);
+  assert.equal(th.body.post.replyCount, 4);
+  assert.ok(th.body.post.answeredByStaff);
+  assert.equal(th.body.replies.length, 4);
+  assert.ok(th.body.replies.every((r) => !('authorMotherId' in r) && !('motherId' in r)));
+
+  const nt = await api('GET', '/community/notices', A.accessToken, undefined, 200);
+  okc('GET /community/notices', 'response', nt.body);
+  assert.equal(nt.body.unread, 4);
+  assert.ok(nt.body.items.some((n) => n.kind === 'STAFF_REPLY') && nt.body.items.every((n) => !/nearest clinic|cannot wait|do not wait|Praying/i.test(n.text)), 'a notice never repeats what others wrote');
+  assert.equal((await api('GET', '/community/notices', B.accessToken)).body.items.some((n) => n.postId === post.id), true, 'the mother she answered is told');
+  await api('POST', '/community/notices/read', A.accessToken, {}, 200);
+  assert.equal((await api('GET', '/community/notices', A.accessToken)).body.unread, 0);
+  assert.equal((await prisma.notification.count({ where: { OR: [{ templateCode: { contains: 'COMMUNITY' } }, { body: { contains: post.title.slice(0, 15) } }] } })), 0, 'no SMS or push for community activity');
+
+  // Votes: one each, never your own.
+  const up = await api('PUT', `/community/posts/${post.id}/vote`, B.accessToken, { value: 1 }, 200);
+  okc('PUT /community/posts/:id/vote', 'response', up.body);
+  assert.deepEqual([up.body.score, up.body.myVote], [1, 1]);
+  assert.equal((await api('PUT', `/community/posts/${post.id}/vote`, B.accessToken, { value: 1 })).body.score, 1, 'voting again does not stack');
+  assert.equal((await api('PUT', `/community/posts/${post.id}/vote`, C.accessToken, { value: 1 })).body.score, 2);
+  assert.equal((await api('PUT', `/community/posts/${post.id}/vote`, B.accessToken, { value: -1 })).body.score, 0, 'changing a vote moves the score by two');
+  assert.equal((await api('PUT', `/community/posts/${post.id}/vote`, B.accessToken, { value: 0 })).body.score, 1);
+  assert.equal((await api('PUT', `/community/posts/${post.id}/vote`, A.accessToken, { value: 1 })).status, 403, 'not your own');
+  assert.equal((await api('PUT', `/community/posts/${post.id}/vote`, KIN.accessToken, { value: 1 })).status, 403);
+  const rv = await api('PUT', `/community/replies/${rn.body.id}/vote`, A.accessToken, { value: 1 }, 200);
+  okc('PUT /community/replies/:id/vote', 'response', rv.body);
+  assert.equal(rv.body.score, 1);
+  assert.equal((await api('GET', `/community/posts/${post.id}`, A.accessToken)).body.post.score, 1);
+
+  // Search and sort.
+  const found = await api('GET', '/community/posts?q=IRON', B.accessToken, undefined, 200);
+  assert.ok(found.body.items.length >= 1 && found.body.items.every((p) => /iron/i.test(p.title + p.body)));
+  const inRoom = await api('GET', '/community/posts?room=nutrition', B.accessToken, undefined, 200);
+  assert.ok(inRoom.body.items.every((p) => p.roomId === room('nutrition').id));
+  const unanswered = await api('GET', '/community/posts?sort=unanswered', B.accessToken, undefined, 200);
+  assert.ok(unanswered.body.items.length >= 1 && unanswered.body.items.every((p) => p.replyCount === 0));
+  const top = (await api('GET', '/community/posts?sort=top', B.accessToken, undefined, 200)).body.items.map((p) => p.score);
+  assert.deepEqual(top, [...top].sort((x, y) => y - x));
+  assert.equal((await api('GET', '/community/posts?room=nope', B.accessToken)).status, 404);
+
+  // Reports: three people fold it; only staff see the queue; staff hide with a reason; the author is told; audited without the text.
+  const spam = await api('POST', '/community/posts', D.accessToken, { idemKey: uuidv7(), roomId: room('clinic').id, title: 'Buy my miracle tonic', body: 'Cures everything, stop taking your tablets.' }, 200);
+  const rp = await api('POST', `/community/posts/${spam.body.id}/report`, A.accessToken, { reason: 'SPAM' }, 200);
+  okc('POST /community/posts/:id/report', 'response', rp.body);
+  await api('POST', `/community/posts/${spam.body.id}/report`, A.accessToken, { reason: 'SPAM' }, 200); // twice counts once
+  assert.equal((await api('POST', `/community/posts/${spam.body.id}/report`, D.accessToken, { reason: 'SPAM' })).status, 403, 'not your own');
+  assert.equal((await api('GET', '/community/posts?room=clinic', B.accessToken)).body.items.find((p) => p.id === spam.body.id).status, 'VISIBLE', 'one report does not fold it');
+  await api('POST', `/community/posts/${spam.body.id}/report`, B.accessToken, { reason: 'MEDICAL_ADVICE', note: 'tells people to stop tablets' }, 200);
+  await api('POST', `/community/posts/${spam.body.id}/report`, C.accessToken, { reason: 'SPAM' }, 200);
+  assert.equal((await api('GET', '/community/posts?room=clinic', B.accessToken)).body.items.find((p) => p.id === spam.body.id).status, 'COLLAPSED');
+  assert.equal((await call('GET', '/community/reports', A.accessToken)).status, 401, 'a mother cannot see the queue');
+  const q = await api('GET', '/community/reports', nurse, undefined, 200);
+  okc('GET /community/reports', 'response', q.body);
+  const item = q.body.find((x) => x.targetId === spam.body.id);
+  assert.ok(item && item.reportCount === 3 && item.reasons.includes('MEDICAL_ADVICE'));
+  assert.ok(q.body.some((x) => /Herbal mix/.test(x.postTitle)), 'the seeded reported post is in the queue');
+  assert.equal((await call('POST', `/community/posts/${spam.body.id}/moderate`, A.accessToken, { action: 'HIDE', reason: 'spam' })).status, 401, 'a mother cannot moderate');
+  assert.equal((await api('POST', `/community/posts/${spam.body.id}/moderate`, nurse, { action: 'HIDE' })).status, 400, 'say why');
+  await api('POST', `/community/posts/${spam.body.id}/moderate`, nurse, { action: 'HIDE', reason: 'Advice to stop treatment' }, 200);
+  const hiddenForB = (await api('GET', '/community/posts?room=clinic', B.accessToken)).body.items.find((p) => p.id === spam.body.id);
+  assert.equal(hiddenForB, undefined, 'hidden posts leave the list for everyone else');
+  assert.equal((await api('GET', `/community/posts/${spam.body.id}`, B.accessToken)).status, 404);
+  const mineHidden = await api('GET', `/community/posts/${spam.body.id}`, D.accessToken, undefined, 200);
+  assert.deepEqual([mineHidden.body.post.status, mineHidden.body.post.hiddenReason], ['HIDDEN', 'Advice to stop treatment']);
+  const forStaff = (await api('GET', '/community/posts?room=clinic', doctor)).body.items.find((p) => p.id === spam.body.id);
+  assert.ok(forStaff && forStaff.status === 'HIDDEN' && forStaff.body.includes('Cures everything'), 'staff still see it');
+  assert.ok((await api('GET', '/community/notices', D.accessToken)).body.items.some((n) => n.kind === 'HIDDEN' && n.text.includes('Advice to stop treatment')));
+  assert.ok(!(await api('GET', '/community/reports', nurse)).body.some((x) => x.targetId === spam.body.id), 'the reports are settled');
+  const audit = await prisma.auditEntry.findMany({ where: { action: 'community.hide' } });
+  assert.ok(audit.length === 1 && !JSON.stringify(audit[0].detail).includes('miracle') && !JSON.stringify(audit[0].detail).includes('stop treatment'), 'the log holds ids, not words');
+  await api('POST', `/community/posts/${spam.body.id}/moderate`, admin, { action: 'UNHIDE' }, 200);
+  assert.equal((await api('GET', `/community/posts/${spam.body.id}`, B.accessToken, undefined, 200)).body.post.status, 'VISIBLE');
+  const dismissTarget = q.body.find((x) => /Herbal mix/.test(x.postTitle));
+  await api('POST', `/community/posts/${dismissTarget.targetId}/moderate`, doctor, { action: 'DISMISS' }, 200);
+  assert.ok(!(await api('GET', '/community/reports', nurse)).body.some((x) => x.targetId === dismissTarget.targetId));
+
+  // Deleting: your own only.
+  assert.equal((await api('DELETE', `/community/replies/${rb.body.id}`, C.accessToken)).status, 403);
+  await api('DELETE', `/community/replies/${rb.body.id}`, B.accessToken, undefined, 200);
+  assert.equal((await api('GET', `/community/posts/${post.id}`, A.accessToken)).body.post.replyCount, 3);
+  assert.equal((await api('DELETE', `/community/posts/${post.id}`, B.accessToken)).status, 403);
+  await api('DELETE', `/community/posts/${spam.body.id}`, D.accessToken, undefined, 200);
+  assert.equal((await api('GET', `/community/posts/${spam.body.id}`, D.accessToken)).status, 404);
+
+  // A flood is slowed, not allowed.
+  let last;
+  for (let i = 0; i < 22; i++) {
+    last = await call('POST', '/community/posts', C.accessToken, { idemKey: uuidv7(), roomId: room('clinic').id, title: `Question number ${i}`, body: 'What should I bring?' });
+    if (last.status === 429) break;
+  }
+  assert.equal(last.status, 429);
+
+  // Nothing any caller was ever sent says who a mother is.
+  const everything = seen.join('\n');
+  for (const secret of [A.viewerName, B.viewerName, C.viewerName, D.viewerName, '+256770001004', '+256770001005', 'authorMotherId', 'authorUserId', '"motherId"', 'MC-']) {
+    assert.ok(!everything.includes(secret), `a response leaked: ${secret}`);
+  }
+});

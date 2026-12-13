@@ -1,4 +1,4 @@
-# API contract (v2.8)
+# API contract (v2.9)
 
 **The source of truth is `packages/shared/src/contract.ts`** (zod schemas and the `ROUTES` registry). This file explains it. If they disagree, the schema wins and this file is fixed in the same PR. v2 reshapes the contract around a real server after the backend owner's review: it is database-shaped, not screen-shaped.
 
@@ -56,6 +56,19 @@ There is **no device approval**: the administrator already controls who can acce
 | `GET /mothers/:id/messages` **(schema)** | Message log with status; `SUPPRESSED` when consent is missing | later |
 | `POST /mothers/:id/messages` **(schema)** | **v2.8.** A nurse or doctor at her own facility texts the mother or a next of kin: `{ idemKey, to: "MOTHER" \| "KIN", kinId?, template: "VISIT_REMINDER" \| "COME_TO_CLINIC" \| "CALL_CLINIC" \| "CUSTOM", text?, visitOn? }`. `text` only with `CUSTOM` (at most 140 characters). Medical words are refused with 422 (the SMS sender blocks them: CLAUDE.md rule 3). Someone who did not agree to SMS is recorded as `SUPPRESSED` with the reason. At most 10 a day per mother (429). Idempotent on `idemKey`. Returns the message-log entry | demo |
 | `GET /mothers/:id/recipients` **(schema)** | **v2.8.** Who can be texted about her (her and each next of kin) with masked phones and whether they agreed to SMS | demo |
+| `GET /community/me` **(schema)** | **v2.9.** Who I am in the community: `kind` (MOTHER, KIN, NURSING, CLINICAL, ADMIN), her `handle` (mothers only, made on first use), `canPost`, `canModerate`, `unreadNotices`. Every `/community/*` route below takes a mother or next-of-kin token **or** a staff token, except the two staff-only ones marked ⚑ | family or staff |
+| `GET /community/rooms` **(schema)** | The five rooms with `postCount`; `hostRole` is set for a room hosted by nurses ("Ask a nurse") | family or staff |
+| `GET /community/posts?room&q&sort&cursor` **(schema)** | A page of 20. `sort` is `new`, `top` or `unanswered`; `q` searches title and body; `cursor` is an offset. Hidden posts show only to staff and their author | family or staff |
+| `GET /community/posts/:id` **(schema)** | The post and its replies (verified replies first in a hosted room, then score, then age) | family or staff |
+| `POST /community/posts` **(schema)** | `{ idemKey, roomId, title 3..120, body 1..2000 }` → the post. 422 if it carries a phone, email, link or ID; 429 over 20 posts and replies an hour; 403 for next of kin and administrators; 409 if the key belongs to someone else. Author fields in the body are refused (400). Danger-sign wording sets `dangerSign` and never blocks | mother or nurse/doctor |
+| `POST /community/posts/:id/replies` **(schema)** | `{ idemKey, body 1..1000, parentId? }`. One level deep. A nurse or doctor reply carries `author.verified` from their role and sets the post `answeredByStaff`. The post's author (and the parent's author) get an in-app notice | mother or nurse/doctor |
+| `DELETE /community/posts/:id`, `DELETE /community/replies/:id` **(schema)** | Soft delete, author only | author |
+| `PUT /community/posts/:id/vote`, `PUT /community/replies/:id/vote` **(schema)** | `{ value: -1 \| 0 \| 1 }`. One vote each; not on your own; returns the item with the new score | mother or nurse/doctor |
+| `POST /community/posts/:id/report`, `POST /community/replies/:id/report` **(schema)** | `{ reason: SPAM \| MEDICAL_ADVICE \| PERSONAL_INFO \| ABUSE \| OTHER, note? }`. Once per person; three people fold it ("under review") until staff decide | mother or nurse/doctor |
+| `POST /community/check` **(schema)** | `{ text }` → `{ dangerSign, labels, blocked }` so a draft can warn before sending | family or staff |
+| `GET /community/notices`, `POST /community/notices/read` **(schema)** | A mother's in-app replies (`REPLY`, `STAFF_REPLY`, `HIDDEN`), newest first, with `unread`. Never SMS or push; the text never repeats the reply | mother |
+| `GET /community/reports` ⚑ **(schema)** | The queue of posts and replies with open reports: count, reasons, content | staff (a mother's token gets 401) |
+| `POST /community/posts/:id/moderate`, `POST /community/replies/:id/moderate` ⚑ **(schema)** | `{ action: HIDE \| UNHIDE \| DISMISS, reason? }`. HIDE needs a reason (shown to the author, who is told in-app). Audited with ids only | staff (a mother's token gets 401) |
 
 `motherWire` is shaped like the database (see `contract.ts`): `latestBp` is `{ systolic, diastolic } | null`, `latestHb` is `{ value | null, status } | null` (a missing result is a status, never a blank), `risk` is `NONE | ELEVATED | HIGH`, `phone`, `bloodGroup` and `kin` are nullable, `edd` is an ISO date. The web adapter formats these for display.
 
@@ -175,6 +188,7 @@ Always private, whatever she shares: diagnoses, test results, mood answers, addr
 
 ## Change log
 
+- v2.9: **community.** Mothers ask and reply under a handle; nurses and doctors answer with a badge the server decides; votes, search, in-app reply notices, reports, hiding and a nurse-hosted room. See `docs/community.md`.
 - v2.8: **clinic texts and reminders.** `POST /mothers/:id/messages`, `GET /mothers/:id/recipients`. The worker sends visit reminders to the mother and consenting next of kin (`docs/sms.md`). Next-of-kin referral texts (referred, cancelled, arrived) now respect her sharing choice.
 - v2.7: **records from another facility, with consent.** `motherSummaryWire` gains `consenters` (masked phone hints) and `access`. New routes `/mothers/:id/access/{request,grant,emergency}`, `GET /mothers/:id/shared`, `GET /records-access`, `GET /family/access`, `POST /family/access/:id/revoke`. New tables `access_challenge` and `record_access` (migration `record_access`). Updates CLAUDE.md rules 9 and 10.
 - v2.6 (also): message log `status` gains `FAILED` (the gateway refused it after every try; `reason` says why). Real SMS through EgoSMS: see `docs/sms.md`.
