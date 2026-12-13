@@ -630,7 +630,8 @@ export const familyViewWire = z.object({
   /** The mother's own sharing choices. Absent for a next of kin. */
   sharing: familySharingWire.optional(),
   messages: z.array(z.object({
-    id: z.string(), at: iso, kind: z.enum(['REFERRAL', 'REMINDER']), title: z.string(), text: z.string(), urgent: z.boolean().optional(),
+    id: z.string(), at: iso, /** CLINIC: a text her nurse or doctor sent her, or a reminder or notice to everyone, shown in the app as well as sent by SMS. */
+    kind: z.enum(['REFERRAL', 'REMINDER', 'CLINIC']), title: z.string(), text: z.string(), urgent: z.boolean().optional(),
   })),
 });
 

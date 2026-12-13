@@ -278,6 +278,12 @@ function familyView(db: Db): FamilyViewWire {
   if (mother || sharing.reminders) {
     pregnancySmsSchedule.forEach((r, i) => messages.push({ id: `rem-${r.id}`, at: iso(now - i * 3 * 86_400_000), kind: "REMINDER", title: r.title, text: r.message }));
   }
+  // What her clinic texted her (a nurse's message, or a text to every mother) is kept in her app too. Next of kin do not see it.
+  if (mother) {
+    for (const sms of (db.messages ?? []).filter((x) => x.motherId === m.id && x.to === "Mother" && x.status !== "SUPPRESSED"))
+      messages.push({ id: `sms-${sms.id}`, at: sms.at, kind: "CLINIC", title: /come to/i.test(sms.text) ? "Please come to the clinic" : /call/i.test(sms.text) ? "Please call the clinic" : "From your clinic", text: sms.text, ...(/please come to/i.test(sms.text) ? { urgent: true } : {}) });
+    messages.sort((a, b) => b.at.localeCompare(a.at));
+  }
   return {
     role: familySession.role, viewerName: familySession.viewerName,
     mother: mother ? { name: m.name, weeks, edd: m.edd, ageYears: m.age, village: m.village } : { name: m.name },
@@ -532,6 +538,8 @@ export const mockWireApi: WireApi = {
     const a = await this.broadcastAudience(req.facilityId);
     if (a.sentToday >= a.dailyLimit) throw new Error(`This facility has already sent ${a.dailyLimit} texts to everyone today. Try again tomorrow.`);
     (db.broadcasts ??= []).push({ at: clock(), facilityId: req.facilityId, idemKey: req.idemKey, sent: a.willReceive, notSent: a.total - a.willReceive, text });
+    // Each mother's own copy, so it shows in her app and in her Messages tab.
+    for (const m of db.mothers.filter((x) => !!x.phone)) db.messages = [{ id: uid("r", 9000 + (db.messages?.length ?? 0) + 1), motherId: m.id, at: iso(clock()), channel: "SMS", to: "Mother", text, status: "SENT" }, ...(db.messages ?? [])];
     log(db, "Texted all mothers", `${a.willReceive} mothers`); save(db);
     return { sent: a.willReceive, notSent: a.total - a.willReceive, text, mode: "mock" as const };
   },

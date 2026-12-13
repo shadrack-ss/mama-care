@@ -1,4 +1,4 @@
-# API contract (v2.11)
+# API contract (v2.12)
 
 **The source of truth is `packages/shared/src/contract.ts`** (zod schemas and the `ROUTES` registry). This file explains it. If they disagree, the schema wins and this file is fixed in the same PR. v2 reshapes the contract around a real server after the backend owner's review: it is database-shaped, not screen-shaped.
 
@@ -192,6 +192,7 @@ Always private, whatever she shares: diagnoses, test results, mood answers, addr
 
 ## Change log
 
+- v2.12: **clinic texts in the mother's app.** `GET /family/me` `messages[].kind` can be `CLINIC`: what her nurse or doctor texted her (a message, a reminder, a text to everyone), newest first, mother only. Sign-in codes and unsent texts are left out.
 - v2.11: **text every mother** (`GET /messages/audience`, `POST /messages/broadcast`). The clinical-word blocker moved to `packages/shared` so the screen warns as you type.
 - v2.10: **edit a mother** (`GET /mothers/:id/profile`, `PUT /mothers/:id`) and **phones are saved one way** (`+256XXXXXXXXX`) on registration and edit, so sign-in, duplicate checks and texts compare the same string.
 - v2.9: **community.** Mothers ask and reply under a handle; nurses and doctors answer with a badge the server decides; votes, search, in-app reply notices, reports, hiding and a nurse-hosted room. See `docs/community.md`.

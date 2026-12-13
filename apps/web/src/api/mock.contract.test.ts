@@ -591,3 +591,22 @@ describe("texting every mother (NOT-14)", () => {
     expect(() => assertContract("POST /messages/broadcast", "request", { ...ask, text: "x".repeat(141) })).toThrow();
   });
 });
+
+describe("clinic texts show in the mother's app (MSG-12)", () => {
+  it("a nurse's text and a text to everyone appear in her messages, newest first; next of kin do not see them", async () => {
+    await api.login({ identifier: "KAM-001", passphrase: "mamacare-demo" });
+    const id = uid("m", 13);
+    const sent = await api.sendMessage(id, { idemKey: "idem-app-0001", to: "MOTHER", template: "COME_TO_CLINIC" });
+    await api.broadcast({ idemKey: "idem-app-0002", facilityId: uid("f", 1), text: "Clinic opens at 8 on Tuesday." });
+    const code = async (phone: string) => { const r = await api.familyRequestCode({ phone }); await api.familyVerify({ phone, code: r.demoCode! }); };
+    await code("+256 700 000 013");
+    const v = await api.familyMe();
+    assertContract("GET /family/me", "response", v);
+    const clinic = v.messages.filter((m) => m.kind === "CLINIC");
+    expect(clinic.map((m) => m.text)).toContain(sent.text);
+    expect(clinic.some((m) => /Tuesday/.test(m.text))).toBe(true);
+    expect(clinic.find((m) => m.text === sent.text)!.urgent).toBe(true);
+    await code("+256 780 000 013");
+    expect((await api.familyMe()).messages.some((m) => m.kind === "CLINIC")).toBe(false);
+  });
+});

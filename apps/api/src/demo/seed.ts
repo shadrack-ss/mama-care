@@ -9,7 +9,7 @@
  */
 import { hash } from '@node-rs/argon2';
 import { OBSERVATION_UNITS, type ChainWire } from '@mama-care/shared';
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import { uuidv7 } from 'uuidv7';
 import { RiskService } from '../mothers/risk.service';
 import { ANC_WEEKS } from '../mothers/schedule';
@@ -231,6 +231,7 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ facilities: numb
       await risk.reevaluate(tx, episodeId, now);
     }, { timeout: 300_000, maxWait: 60_000 }); // remote databases (Neon, far away) can need minutes per mother
   }
+  await seedClinicTexts(prisma, KAM);
   await seedCommunity(prisma, { prossy, okello, nakNurse });
   return { facilities: FACILITIES.length, users, mothers: names.length };
 }
@@ -287,9 +288,50 @@ async function seedCommunity(prisma: PrismaClient, staff: { prossy: string; okel
   const p7 = await post('clinic', mum(12), 'Does MamaCare send reminders to my husband too?', 'I would like my husband to remember the dates but I do not want him to see everything.', 110, { score: 9 });
   await reply(p7, nurse, 'Yes, if you agree. In your MamaCare app you choose what he sees: visit reminders, referral updates, or nothing. You can change it at any time.', 100, { score: 13 });
 
+  // The demo mother (M-0001) has asked a question and been answered, so her Community tab and Replies badge have something to show.
+  const harriet = await prisma.mother.findFirst({ where: { code: 'M-0001' }, select: { id: true } });
+  if (harriet) {
+    await prisma.communityProfile.create({ data: { motherId: harriet.id, handle: 'Mama-3013' } });
+    const hid = uuidv7();
+    await prisma.communityPost.create({
+      data: {
+        id: hid, roomId: rooms['ask-a-nurse']!, title: 'Is it normal to feel the baby move at 15 weeks?', body: 'I think I felt a small flutter today. Is it too early? I do not want to worry for nothing.',
+        authorKind: 'MOTHER', authorMotherId: harriet.id, authorName: 'Mama-3013', authorFacility: null, authorUserId: null, idemKey: 'seed-post-harriet', createdAt: ago(20), score: 3,
+      },
+    });
+    const r1 = await reply(hid, nurse, 'Yes, some mothers feel the first flutters from about 16 weeks, and a second baby can be earlier. It feels like bubbles. If you ever feel the baby moving much less than usual later in pregnancy, come to the clinic the same day.', 18, { score: 8 });
+    void r1;
+    await reply(hid, mum(5), 'I felt mine around week 15 too, like a tiny tap. It gets stronger!', 16, { score: 3 });
+    await prisma.communityNotice.createMany({ data: [
+      { id: uuidv7(), motherId: harriet.id, kind: 'STAFF_REPLY', postId: hid, text: 'A nurse replied to your question: “Is it normal to feel the baby move at 15 weeks?”', read: false, createdAt: ago(18) },
+      { id: uuidv7(), motherId: harriet.id, kind: 'REPLY', postId: hid, text: 'Another mother replied to your question: “Is it normal to feel the baby move at 15 weeks?”', read: false, createdAt: ago(16) },
+    ] });
+  }
+
   // One post already reported by three mothers, so the moderator's queue is not empty on stage.
   const p8 = await post('pregnancy', mum(13), 'Herbal mix that fixes everything', 'Boil these leaves and drink three cups a day, no need for clinic or tablets. Message me on this number for the bottle.', 6, { score: -4 });
   for (const [i, reason] of (['SPAM', 'MEDICAL_ADVICE', 'SPAM'] as const).entries())
     await prisma.communityReport.create({ data: { id: uuidv7(), targetType: 'POST', targetId: p8, reporterKey: `M:seed-reporter-${i}`, reason, createdAt: ago(5 - i) } });
   await prisma.communityPost.update({ where: { id: p8 }, data: { status: 'COLLAPSED' } });
+}
+
+/**
+ * What her phone has received, so the app's Messages tab is not empty when a demo mother signs in: a welcome text for every mother
+ * with a phone, and for the demo mother (M-0001) a visit reminder as well. Facility and dates only, never anything about her health.
+ */
+async function seedClinicTexts(prisma: PrismaClient, facilityId: string) {
+  const fac = (await prisma.facility.findUniqueOrThrow({ where: { id: facilityId }, select: { name: true } })).name;
+  const mothers = await prisma.mother.findMany({ where: { facilityId, phone: { not: null } }, select: { id: true, code: true, phone: true } });
+  const at = (days: number, hour: number) => { const d = new Date(Date.now() - days * 86_400_000); d.setUTCHours(hour, 0, 0, 0); return d; };
+  const today = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Kampala', weekday: 'short', day: 'numeric', month: 'short' }).format(new Date());
+  const rows: Prisma.NotificationCreateManyInput[] = [];
+  for (const m of mothers) {
+    const base = { id: uuidv7(), facilityId, motherId: m.id, channel: 'SMS' as const, recipient: m.phone!, recipientLabel: 'Mother', templateVersion: 1, deliveryStatus: 'SENT' };
+    rows.push({ ...base, id: uuidv7(), body: `MamaCare (${fac}): Welcome. Your antenatal visits are booked. Please keep your clinic card with you.`, templateCode: 'MANUAL_CUSTOM', idemKey: `seed-text-${m.code}-welcome`, sentAt: at(6, 7) });
+    if (m.code === 'M-0001') {
+      rows.push({ ...base, id: uuidv7(), body: `MamaCare (${fac}): Please bring your clinic card to your next visit. Ask for the antenatal desk.`, templateCode: 'MANUAL_CUSTOM', idemKey: `seed-text-${m.code}-card`, sentAt: at(3, 8) });
+      rows.push({ ...base, id: uuidv7(), body: `MamaCare: you have a clinic visit at ${fac} on ${today}. Please come. If you cannot, please call the clinic.`, templateCode: 'REMINDER_BEFORE', idemKey: `seed-text-${m.code}-remind`, sentAt: at(1, 9) });
+    }
+  }
+  await prisma.notification.createMany({ data: rows });
 }

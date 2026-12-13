@@ -1411,3 +1411,38 @@ test('contract: one text to every mother who agreed, with a preview, a daily lim
   assert.equal(fourth.status, 429);
   assert.equal((await call('GET', `/messages/audience?facilityId=${kam}`, nurse.accessToken)).body.sentToday, 3);
 });
+
+test('contract: texts from the clinic also show in the mother\'s app, and the demo mother arrives with a full app (MSG-12)', async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const nurse = await login('KAM-001');
+  const harriet = (await prisma.mother.findFirst({ where: { code: 'M-0001' } }));
+  const phone = '+256700000013';
+  const rc = await call('POST', '/family/request-code', undefined, { phone });
+  const ver = await call('POST', '/family/verify', undefined, { phone, code: rc.body.demoCode });
+  assert.equal(ver.status, 200);
+  const fam = ver.body.accessToken;
+
+  const first = await call('GET', '/family/me', fam);
+  assertContract('GET /family/me', 'response', first.body);
+  const seeded = first.body.messages.filter((m) => m.kind === 'CLINIC');
+  assert.ok(seeded.length >= 3, 'the demo mother has the clinic texts she was sent');
+  assert.ok(!first.body.messages.some((m) => /sign-in code|\d{6}/.test(m.text)), 'a sign-in code never shows in the app');
+  const notices = await call('GET', '/community/notices', fam);
+  assert.ok(notices.body.unread >= 2, 'her question was answered, so Replies has something');
+  assert.match((await call('GET', '/community/me', fam)).body.handle, /^Mama-3013$/);
+
+  // A nurse texts her; it is in her app at once, newest first.
+  const sent = await call('POST', `/mothers/${harriet.id}/messages`, nurse.accessToken, { idemKey: uuidv7(), to: 'MOTHER', template: 'COME_TO_CLINIC' });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  const after = await call('GET', '/family/me', fam);
+  assertContract('GET /family/me', 'response', after.body);
+  const clinic = after.body.messages.filter((m) => m.kind === 'CLINIC');
+  assert.equal(clinic.length, seeded.length + 1);
+  assert.equal(clinic[0].text, sent.body.text, 'the same words, newest first');
+  assert.equal(clinic[0].urgent, true);
+
+  // Her next of kin do not see her texts.
+  const kc = await call('POST', '/family/request-code', undefined, { phone: '+256780000013' });
+  const kv = await call('POST', '/family/verify', undefined, { phone: '+256780000013', code: kc.body.demoCode });
+  assert.ok(!(await call('GET', '/family/me', kv.body.accessToken)).body.messages.some((m) => m.kind === 'CLINIC'));
+});

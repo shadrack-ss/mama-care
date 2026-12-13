@@ -290,6 +290,30 @@ export class FamilyService {
       });
     }
 
+    // Texts her clinic sent her (a nurse's or doctor's message, a visit reminder, a text to every mother) are also kept here, so
+    // the app shows what her phone received. Sign-in codes and anything not actually sent are left out.
+    if (isMother) {
+      const SKIP = ['FAMILY_CODE', 'ACCESS_CODE'];
+      const rows = await this.prisma.notification.findMany({
+        where: { motherId: m.id, recipientLabel: 'Mother', channel: 'SMS', deliveryStatus: { not: 'SUPPRESSED' }, templateCode: { notIn: SKIP } },
+        orderBy: { id: 'desc' },
+        take: 20,
+      });
+      const titleOf = (code: string) =>
+        code === 'MANUAL_COME_TO_CLINIC' ? 'Please come to the clinic'
+        : code === 'MANUAL_CALL_CLINIC' ? 'Please call the clinic'
+        : code === 'MANUAL_VISIT_REMINDER' || code === 'REMINDER_BEFORE' || code === 'REMINDER_DAY' ? 'Clinic visit'
+        : code === 'REMINDER_MISSED' ? 'We missed you'
+        : `From ${clinicName}`;
+      for (const n of rows) {
+        messages.push({
+          id: `sms-${n.id}`, at: (n.sentAt ?? uuidv7Time(n.id)).toISOString(), kind: 'CLINIC', title: titleOf(n.templateCode), text: n.body,
+          ...(n.templateCode === 'MANUAL_COME_TO_CLINIC' ? { urgent: true } : {}),
+        });
+      }
+      messages.sort((a, b) => b.at.localeCompare(a.at));
+    }
+
     const view: FamilyViewWire = {
       role: viewer.role,
       viewerName: viewer.viewerName,
@@ -462,6 +486,12 @@ function hashCode(key: string, code: string): string {
  * The reason the mother reads, written by the server in plain words. The clinician's text is never
  * shown to her as is, and never reaches a next of kin at all.
  */
+/** UUIDv7 ids start with their creation time in milliseconds. */
+function uuidv7Time(id: string): Date {
+  const ms = parseInt(id.replace(/-/g, '').slice(0, 12), 16);
+  return new Date(Number.isFinite(ms) ? ms : Date.now());
+}
+
 export function plainReason(reason: string): string {
   if (/\bhb\b|haemoglobin|hemoglobin|anaemi|anemi|blood count/i.test(reason)) return 'Your blood count needs checking at a bigger facility.';
   if (/\bbp\b|pressure|eclampsi/i.test(reason)) return 'Your blood pressure needs checking at a bigger facility.';

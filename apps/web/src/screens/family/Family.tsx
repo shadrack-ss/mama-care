@@ -221,7 +221,7 @@ function Messages({ v }: { v: FamilyViewWire }) {
         </article>
       ) : (
         <article className="fcard" key={m.id}>
-          <div className="vhead"><small className="cap">{when(m.at, { day: "numeric", month: "short" })} · {hhmm(m.at)}</small><span className="tag tag--low">Care reminder</span></div>
+          <div className="vhead"><small className="cap">{when(m.at, { day: "numeric", month: "short" })} · {hhmm(m.at)}</small>{m.urgent ? <span className="tag tag--high">Please come</span> : <span className="tag tag--low">{m.kind === "CLINIC" ? "From your clinic" : "Care reminder"}</span>}</div>
           <strong>{m.title}</strong><p>{m.text}</p>
         </article>
       ))}
