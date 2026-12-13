@@ -2,7 +2,7 @@ import type {
   FamilyDemoAccountWire, FamilyHelpResponse, FamilyReportRequest, FamilyReportResponse, FamilySharingWire, FamilyVerifyResponse, FamilyViewWire,
   AdminDashboardWire, AdminUserWire, AuditEntryWire, ChainWire, CloseRequest,
   DuplicateCandidateWire, FlagDetailWire, HomeSummaryWire, MessageWire, RecordContactRequest, RecordDeliveryRequest,
-  MotherWire, RecordObservationRequest, ReferralDetailWire, ReferralWire, RegisterMotherRequest, SessionWire, TimelineEntryWire,
+  MotherWire, RecordObservationRequest, ResultWire, ReferralDetailWire, ReferralWire, RegisterMotherRequest, SessionWire, TimelineEntryWire,
 } from "@mama-care/shared";
 
 /**
@@ -26,6 +26,14 @@ export interface MotherDto {
   flags: MotherWire["flags"];
   visit?: Visit;
   delivered?: { at: string; mode: string };
+  /** v2.4: Mama Care ID on her card (MC-XXXX-XXXX). */
+  careId?: string;
+  /** ISO date (YYYY-MM-DD) for calculations; `edd` above is formatted for display. */
+  eddIso: string;
+  lastContactAt: string | null;
+  latestWeightKg: number | null;
+  /** v2.4: latest result per test. */
+  latestResults?: ResultWire[];
 }
 
 export type ReferralDto = Omit<ReferralWire, "dispatchedAt" | "acknowledgedAt" | "nextDueAt"> & {
@@ -35,6 +43,8 @@ export type ReferralDto = Omit<ReferralWire, "dispatchedAt" | "acknowledgedAt" |
   nextDueAt: number | null;
   /** Local-only: true while the referral is still in the phone's outbox. */
   notYetSent?: boolean;
+  /** Local-only: why the server refused it, when it did (as opposed to no network). */
+  sendError?: string;
 };
 
 /** A referral with its clinical payload: opened on arrival by the receiving clinician (REF-10). */

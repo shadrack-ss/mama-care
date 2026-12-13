@@ -87,10 +87,12 @@ export function Tracker({ referral, offline, onRetry }: { referral: ReferralDto;
   );
 
   if (referral.notYetSent) {
-    const steps = [["Saved on this phone", `${clock(referral.dispatchedAt).slice(0, 5)} · done`, true], ["Sent to server", "Waiting for network", false], ["Delivered to receiving desk", "", false], ["Acknowledged", "", false]] as const;
+    const steps = [["Saved on this phone", `${clock(referral.dispatchedAt).slice(0, 5)} · done`, true], ["Sent to server", referral.sendError ? "Not accepted" : "Waiting for network", false], ["Delivered to receiving desk", "", false], ["Acknowledged", "", false]] as const;
     return (
       <section>
-        <div className="note note--amber"><strong>Not yet sent</strong><p>Saved on this phone. It will send automatically when you are back online. Nobody at {facilityName(referral.toFacilityId)} has been alerted yet.</p></div>
+        {referral.sendError
+          ? <div className="note note--rose" role="alert"><strong>The server did not accept this referral</strong><p>{referral.sendError}. Nobody at {facilityName(referral.toFacilityId)} has been alerted. Phone them now, and tell your administrator.</p></div>
+          : <div className="note note--amber"><strong>Not yet sent</strong><p>Saved on this phone. It will send automatically when you are back online. Nobody at {facilityName(referral.toFacilityId)} has been alerted yet.</p></div>}
         {patient}
         <div className="steps-card">{steps.map(([t, s, done], i) => (
           <div className={`step ${done ? "done" : ""}`} key={t}><span>{done ? "✓" : i + 1}</span><p><strong>{t}</strong>{s && <small>{s}</small>}</p></div>

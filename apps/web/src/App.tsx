@@ -21,12 +21,16 @@ import { RegisterMother } from "./screens/Register";
 import { AncForm, FlagList } from "./screens/Anc";
 import { CreateReferral, ReferralDetail, ReferralsScreen, Tracker } from "./screens/Referrals";
 import { Settings } from "./screens/Settings";
-import { FamilyApp, FamilySignIn, type FamilySession } from "./screens/family/Family";
-import { SignIn, Unlock } from "./screens/SignIn";
+import { FamilyApp, type FamilySession } from "./screens/family/Family";
+import { Unlock } from "./screens/SignIn";
 import { useApp } from "./state/app";
 import { loadPendingReferrals, useSync } from "./state/sync";
 import { db } from "./lib/storage/db";
 import type { TimelineEntryWire } from "@mama-care/shared";
+import { Landing } from "./redesign/Landing";
+import { FamilySignInPage, StaffSignIn } from "./redesign/SignInPage";
+import { NurseWorkspace } from "./redesign/NurseWorkspace";
+import "./redesign/redesign.css";
 
 type Screen =
   | "signin"
@@ -226,7 +230,8 @@ const NO_MOTHERS: MotherDto[] = [];
 function App() {
   // Mother and next-of-kin access is separate from staff sign-in (Figma E1, F1 to F7).
   const [family, setFamily] = useState<FamilySession | null>(null);
-  const [familyEntry, setFamilyEntry] = useState(false);
+  // Before sign-in: the public landing page, then staff or family sign-in (web/redesign).
+  const [entry, setEntry] = useState<"landing" | "staff" | "family">("landing");
   const { session, membership, key, locked, offline, signOut, needsFacility } = useApp();
   const sync = useSync();
   const qc = useQueryClient();
@@ -296,14 +301,20 @@ function App() {
 
   if (family) return <FamilyApp session={family} onSignOut={() => setFamily(null)} />;
   if (!signedIn) {
-    return familyEntry
-      ? <div className="app app--pink"><main className="main main--signin"><FamilySignIn onSignedIn={setFamily} onStaff={() => setFamilyEntry(false)} /></main></div>
-      : <div className="app"><main className="main main--signin"><SignIn onFamily={() => setFamilyEntry(true)} /></main></div>;
+    if (entry === "landing") return <Landing onStaff={() => setEntry("staff")} onFamily={() => setEntry("family")} />;
+    return entry === "family"
+      ? <FamilySignInPage onSignedIn={setFamily} onStaff={() => setEntry("staff")} onHome={() => setEntry("landing")} />
+      : <StaffSignIn onFamily={() => setEntry("family")} onHome={() => setEntry("landing")} />;
   }
   if (locked || !key) return <div className="app"><main className="main main--signin"><Unlock /></main></div>;
   if (needsFacility) return <div className="app"><main className="main main--signin"><ChooseFacility /></main></div>;
   if (!notifDone) return <div className="app"><main className="main main--signin"><NotificationPrompt onDone={() => { void db.meta.put({ key: "notifPromptDone", value: true }); setNotifDone(true); }} /></main></div>;
   if (role === "ADMIN") return <AdminConsole />;
+  // Redesigned nurse workspace (web/redesign). The receiving desk keeps the screens below for now.
+  if (role === "NURSING") {
+    return <NurseWorkspace session={session} membership={membership} mothers={mothers} referrals={referrals} pending={pending}
+      summary={homeQ.data} offline={offline} sync={sync} onSignOut={signOut} />;
+  }
   const roleLabel = role === "CLINICAL" ? "Receiving clinician" : "Clinician";
   const first = session.user.name.replace(/^(Dr|Sr)\.\s*/, "").split(" ")[0];
   const hour = new Date().getHours();

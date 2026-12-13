@@ -44,7 +44,7 @@ There is **no device approval**: the administrator already controls who can acce
 | `GET /mothers` **(schema)** | Array of `motherWire`. Filters (`due`, `overdue`, `flagged`, search) are applied on the phone from `dueStatus` and `flags`, so no query params are required | demo |
 | `POST /mothers` **(schema)** | `registerMotherRequest`: identity, pregnancy (`lmp` and/or `edd`: if `edd` is given the server keeps it, otherwise it computes LMP + 280 days), consent per purpose, **exactly two** next of kin, `guardian` when under 18 (never delays an emergency referral). Creates the mother, pregnancy episode and consent rows in one transaction. Returns `motherWire` | demo |
 | `POST /mothers/lookup` **(schema)** | **v2.4.** `{ identifier }`: her **Mama Care ID** (`MC-XXXX-XXXX`, on her card) or **national ID**, exact match only, at **any** facility. For a mother who arrives without a referral. Returns `motherSummaryWire[]`: identity, facility, weeks, blood group, latest BP and Hb, latest results **without** HIV or syphilis, and flags. No visit history. NURSING or CLINICAL anywhere; ADMIN alone gets `403`. POST so the identifier never sits in a URL. Every lookup is audited (without the identifier) | demo |
-| `POST /mothers/duplicate-check` **(schema)** | Candidates with a score and band. Never merges | later |
+| `POST /mothers/duplicate-check` **(schema)** | Candidates with a score and band, from the user's own facilities only (rule 10). Never merges; audited with counts only | demo |
 | `GET /home/summary` **(schema)** | `{ counts: { dueToday, overdue, flagged }, referralInProgress?, today[] }`. The phone's own "unsent" count is local and not part of this | demo |
 | `GET /mothers/:id/timeline` **(schema)** | Referrals, ANC contacts, flags, reminders, delivery | later |
 | `GET /mothers/:id/messages` **(schema)** | Message log with status; `SUPPRESSED` when consent is missing | later |
@@ -163,6 +163,7 @@ Always private, whatever she shares: diagnoses, test results, mood answers, addr
 
 ## Change log
 
+- v2.4 (web): demo-only `GET /family/demo-accounts` so reviewers can tap any demo mother or next of kin. Must stay off (`FAMILY_DEMO_CODES` unset) anywhere real data could exist: it lists names and phone numbers without sign-in.
 - v2.4: mother identifiers and more ANC tests. Every mother gets a **Mama Care ID** (`careId`, `MC-XXXX-XXXX`, unique across facilities); registration takes optional `nationalId` and `ancCardNo`. New `POST /mothers/lookup` finds a mother at any facility by exact ID and returns a summary without sensitive results. Observations add `HIV`, `SYPHILIS`, `URINE_PROTEIN` (qualitative) and `BLOOD_GLUCOSE`, `IPTP_DOSE`, `TETANUS_DOSE`, `FETAL_HEART_RATE`, `FUNDAL_HEIGHT_CM`. `motherWire` adds `careId`, `nationalId`, `ancCardNo`, `latestResults` (optional in the schema until the web mock fills them; the server always sends them). The referral payload adds `results` and `mother.careId`. HIV and syphilis are sensitive (CLAUDE.md rule 9).
 
 - v2.1: `GET /referrals` rows carry `motherName` and `motherAge`; `GET /referrals/:id` returns `referralDetailWire` with the clinical `payload` (`referralPayloadWire`). Blood requirement pre-alert (REF-4), interventions and medications are still to add.

@@ -10,6 +10,8 @@ import { ContractBody } from '../common/zod.pipe';
 import { FlagsService } from './flags.service';
 import { MothersService } from './mothers.service';
 
+type DuplicateCheckBody = { name: string; village: string; dateOfBirth?: string; estimatedAge?: number; phone?: string };
+
 @Controller()
 export class MothersController {
   constructor(
@@ -26,6 +28,13 @@ export class MothersController {
   @HttpCode(200)
   register(@CurrentUser() user: AuthUser, @Body(new ContractBody('POST /mothers')) body: RegisterMotherRequest) {
     return this.mothers.register(user, body);
+  }
+
+  /** Possible existing records at the user's own facilities, before registering. Never merges. */
+  @Post('mothers/duplicate-check')
+  @HttpCode(200)
+  duplicateCheck(@CurrentUser() user: AuthUser, @Body(new ContractBody('POST /mothers/duplicate-check')) body: DuplicateCheckBody) {
+    return this.mothers.duplicateCheck(user, body);
   }
 
   /** Exact-ID search across facilities (v2.4). POST so the identifier stays out of URLs and logs. */

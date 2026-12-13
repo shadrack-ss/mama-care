@@ -85,6 +85,7 @@ export function motherFromWire(m: MotherWire): MotherDto {
         }
       : undefined,
     delivered: m.delivered,
+    careId: m.careId, eddIso: m.edd, lastContactAt: m.lastContactAt, latestWeightKg: m.latestWeightKg, latestResults: m.latestResults,
   };
 }
 
